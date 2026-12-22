@@ -1,4 +1,4 @@
-# 글라스 AI (2026-12-22, v0.4.1)
+# 글라스 AI (2026-12-23, v0.5.0)
 목적: 젠틀몬스터 글라스 + 갤럭시 폴드8에서 API 없이 공식 AI 앱(닷, ChatGPT, Claude, Gemini)을 전환해 사용
 
 ## 구조
@@ -6,6 +6,14 @@
 - Ai: 앱 열기와 공유 / DotCallService: 접근성으로 버튼 한 번 누르기(이름 변경 금지, 바꾸면 권한이 풀림)
 - Glasses: 가상 장치 'ProjectionDevice'를 찾아 Camera2로 촬영 / PhotoWatch: 새 사진 판단
 - QuickTile: 빠른 설정 / GlassActivity: 글라스에서 음성으로 열기(시험)
+
+## 0.5.0 추가
+- Asker: 사진을 보내는 한 가지 길(얼굴 가리기 → 넘기기 → 전송 → 답 읽기)
+- Speaker + DotCallService의 READ 단계: 질문 아래 새 글자가 멈추면 읽음. 기본은 블루투스 소리 연결 때만
+- AutoAsk: 켜 둔 30분/1시간/2시간 동안 글라스 사진을 자동 질문. 접근성 서비스 안에서 돌고 화면을 켜 둠
+- Faces + Pico(res/raw/facefinder, pico v6, MIT): 폰 안에서 얼굴 가리기. 확인 실패 시 보내지 않음. 옆모습과 아주 작은 얼굴은 놓칠 수 있음
+- ShareProvider: 가린 사본을 고른 앱에만 전달, 하루 뒤 삭제
+- 여러 장(최대 10장)
 
 ## 0.4.1 고침
 - 설정을 다시 그릴 때 맨 위로 올라가던 문제, 어색한 안내 문구
@@ -22,10 +30,10 @@
 - 질문 편집, 설정 화면, 단색 테마 아이콘
 
 ## 검증
-- 완료: 빌드, 서명(0.2.x와 같은 키), 모의 시험 22개(test/sim), 업데이트 파일 시험 6개(test/FeedTest)
-- 가상 폰 점검(Android 15, 폴드8 화면 크기, 가짜 AI 앱): device-test 브랜치에 올리면 실행되고 device-test-results에 화면과 기록이 남음. 0.4.1 27개 통과
+- 완료: 빌드, 서명(0.2.x와 같은 키), 모의 시험 24개(bash test/sim.sh), 업데이트 파일 시험 6개(test/FeedTest)
+- 가상 폰 점검(Android 15, 폴드8 화면 크기, 가짜 AI 앱): device-test 브랜치에 올리면 실행되고 device-test-results에 화면과 기록이 남음. 0.5.0 40개 통과
 - 배포 순서: device-test에서 통과 확인 → main에 올림(올리는 순간 폰에 배포됨)
-- 미검증(실제 기기 필요): 화면 모양, 모든 앱 연동, 글라스 카메라, 측면 버튼, 글라스 음성 열기, 폴드8에서 실제 자동 설치, 진짜 AI 앱의 버튼 이름
+- 미검증(실제 기기 필요): 화면 모양, 모든 앱 연동, 글라스 카메라, 측면 버튼, 글라스 음성 열기, 폴드8에서 실제 자동 설치, 진짜 AI 앱의 버튼 이름과 답 읽기
 
 ## 빌드
 bash tools.sh 후 KEYSTORE_PASS=$(cat signing-pass.txt) bash build.sh
