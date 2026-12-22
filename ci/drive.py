@@ -1,6 +1,8 @@
 """가상 폰에서 앱을 실제로 눌러 보고 화면과 결과를 out/에 남긴다."""
-import os, re, subprocess, time, traceback
+import os, re, subprocess, time, traceback, urllib.request
 PKG = 'kr.glassai.app'; SVC = PKG + '/' + PKG + '.DotCallService'; NAME = re.search(r'versionName=(\S+)', open('release/latest.txt').read()).group(1)
+# 앱은 main에 배포된 버전을 받으므로, 업데이트 점검은 그 버전을 기준으로 한다.
+LIVE = re.search(r'versionName=(\S+)', urllib.request.urlopen('https://raw.githubusercontent.com/KANG77556/glass-ai/main/release/latest.txt', timeout=30).read().decode()).group(1)
 os.makedirs('out', exist_ok=True); report = []
 def adb(*a, t=90):
     try: return subprocess.run(['adb', *a], capture_output=True, text=True, timeout=t).stdout
@@ -27,6 +29,7 @@ def nodes():
         time.sleep(1.5)
     else: log('화면을 읽지 못함', r.strip()[:80])
     if on: service(True)
+    if "isn&apos;t responding" in x or "isn't responding" in x: log('다른 앱 응답 없음 창 닫음'); sh('input', 'keyevent', '4'); time.sleep(2)
     for n in re.findall(r'<node [^>]*>', x):
         g = lambda k: re.search(' ' + k + r'="([^"]*)"', n).group(1)
         out.append((g('text') or g('content-desc'), list(map(int, re.findall(r'\d+', g('bounds'))))))
@@ -58,6 +61,8 @@ def step(name, f):
 
 FOLDED, OPEN = (1248, 1972), (2448, 1848)
 sh('settings', 'put', 'system', 'screen_off_timeout', '1800000'); sh('input', 'keyevent', '82')
+# 느린 가상 폰에서 다른 앱의 '응답 없음' 창이 화면을 가리지 않게 한다.
+sh('settings', 'put', 'global', 'hide_error_dialogs', '1'); time.sleep(20); sh('input', 'keyevent', '3')
 adb('install', '-r', f'release/glass-ai-{NAME}.apk'); adb('logcat', '-b', 'all', '-c')
 
 def looks():
@@ -111,22 +116,22 @@ def quick():
     home(); clear(); sh('cmd', 'statusbar', 'add-tile', PKG + '/.QuickTile'); time.sleep(2); sh('cmd', 'statusbar', 'expand-settings'); time.sleep(2); shot('51_tile'); sh('cmd', 'statusbar', 'click-tile', PKG + '/.QuickTile'); check('빠른 설정', 'voice' in wait('voice', 10), fake()); sh('cmd', 'statusbar', 'collapse')
 step('빠른 실행', quick)
 def report_copy():
-    app(); tap('설정', True); tap('글라스 카메라 시험', scroll=3); shot('60_camera'); tap('진단 결과 복사', scroll=3); shot('61_report'); sh('input', 'keyevent', '4')
+    app(); tap('설정', True); tap('글라스 카메라 시험', scroll=3); shot('60_camera'); check('누른 뒤에도 보던 자리 유지', has('글라스 카메라 시험')); tap('진단 결과 복사', scroll=3); shot('61_report'); sh('input', 'keyevent', '4')
 step('진단', report_copy)
 def monkey():
     sh('monkey', '-p', PKG, '--pct-syskeys', '0', '-s', '7', '--throttle', '60', '1500', t=300); home(); c = crashes(); check('무작위 1500회 치명적 오류 없음', not c, c[:6])
 def update():
     service(False); adb('uninstall', PKG); adb('install', 'ci/old.apk'); old = version()
-    sh('appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow'); screen(*FOLDED); app(); time.sleep(8); shot('70_update_button'); check('새 버전 버튼', has(f'새 버전 {NAME} 설치')); check('보는 중에는 설치 안 함', version() == old, version())
+    sh('appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow'); screen(*FOLDED); app(); time.sleep(8); shot('70_update_button'); check('새 버전 버튼', has(f'새 버전 {LIVE} 설치')); check('보는 중에는 설치 안 함', version() == old, version())
     home(); time.sleep(2); sh('cmd', 'jobscheduler', 'run', '-f', PKG, '1')
     for _ in range(40):
-        if version() == NAME: break
+        if version() == LIVE: break
         time.sleep(1)
-    check('뒤에서 조용히 업데이트', version() == NAME, f'{old} -> {version()}'); app(); shot('71_updated')
-    adb('uninstall', PKG); adb('install', 'ci/old.apk'); sh('appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow'); app(); time.sleep(8); tap(f'새 버전 {NAME} 설치'); time.sleep(3); shot('72_manual')
+    check('뒤에서 조용히 업데이트', version() == LIVE, f'{old} -> {version()}'); app(); shot('71_updated')
+    adb('uninstall', PKG); adb('install', 'ci/old.apk'); sh('appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow'); app(); time.sleep(8); tap(f'새 버전 {LIVE} 설치'); time.sleep(3); shot('72_manual')
     for t in ('Update', '업데이트'):
-        if has(t) and version() != NAME: tap(t, True); break
-    time.sleep(10); check('버튼으로 업데이트', version() == NAME, version())
+        if has(t) and version() != LIVE: tap(t, True); break
+    time.sleep(10); check('버튼으로 업데이트', version() == LIVE, version())
     c = crashes(); check('전체 치명적 오류 없음', not c, c[:6])
 step('업데이트', update)
 step('무작위', monkey)
