@@ -1,0 +1,2 @@
+package android.accessibilityservice; import android.view.accessibility.*;
+public class AccessibilityService extends android.content.Context{ public static AccessibilityNodeInfo ROOT; public AccessibilityNodeInfo getRootInActiveWindow(){return ROOT;} protected void onServiceConnected(){} public void onDestroy(){} public void onAccessibilityEvent(AccessibilityEvent e){} public void onInterrupt(){} }

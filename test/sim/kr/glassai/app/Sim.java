@@ -1,0 +1,26 @@
+package kr.glassai.app; import android.accessibilityservice.AccessibilityService; import android.os.*; import android.view.accessibility.AccessibilityNodeInfo; import android.widget.Toast; import java.util.*;
+public class Sim{ interface W{void at(long t);} static int bad,ok; static String P="com.openai.chatgpt";
+ static AccessibilityNodeInfo n(String d){AccessibilityNodeInfo x=new AccessibilityNodeInfo(d);x.pkg=P;return x;}
+ static AccessibilityNodeInfo own(){AccessibilityNodeInfo r=n(null);r.pkg="kr.glassai.app";return r;}
+ static AccessibilityNodeInfo r(AccessibilityNodeInfo... k){AccessibilityNodeInfo r=n(null);r.click=false;for(AccessibilityNodeInfo x:k)r.add(x);return r;}
+ static void chk(String name,boolean c,String more){if(c)ok++;else bad++;System.out.println((c?"통과 ":"실패 ")+name+" "+more);}
+ static void run(int kind,Ai ai,String name,W w,AccessibilityNodeInfo t,int clicks,int toasts){ SystemClock.now=1000;Toast.shown=0;Handler.next=null; AccessibilityService.ROOT=own(); DotCallService.press(kind,ai); int g=0; while(Handler.next!=null&&g++<900){SystemClock.now=Handler.at;Runnable x=Handler.next;Handler.next=null;w.at(SystemClock.now-1000);x.run();} chk(name,t.clicks==clicks&&Toast.shown==toasts&&g<900,"(클릭 "+t.clicks+", 안내 "+Toast.shown+", "+(SystemClock.now-1000)+"ms)"); }
+ static W after(long ms,AccessibilityNodeInfo r){return x->{if(x>ms)AccessibilityService.ROOT=r;};}
+ public static void main(String[] a){ new DotCallService().onServiceConnected(); int T=0,S=1;
+  for(String[] L:new String[][]{{"Dot","Call"},{"닷","통화"}}){AccessibilityNodeInfo t=n(L[0]),c=n(L[1]);t.sel=true;run(T,Ai.DOT,"닷 화면 바로 열림 "+L[1],after(1500,r(t,c)),c,1,0);}
+  {AccessibilityNodeInfo t=n("Dot"),c=n("Call"),q=r(t);t.on=()->{t.sel=true;q.add(c);};run(T,Ai.DOT,"닷 탭 누르고 통화",after(800,q),c,1,0);}
+  {AccessibilityNodeInfo c=n("Call");run(T,Ai.DOT,"탭 이름 모름",after(800,r(c)),c,1,0);}
+  {AccessibilityNodeInfo t=n("Dot"),c=n("Call");t.sel=true;run(T,Ai.DOT,"통화 버튼 둘이면 안 누름",after(800,r(t,c,n("Call"))),c,0,1);}
+  {AccessibilityNodeInfo c=n("Call");run(T,Ai.DOT,"버튼 없음 안내",after(800,r(n("다른"))),c,0,1);}
+  {AccessibilityNodeInfo t=n("Dot"),c=n("Call"),q=r(t);run(T,Ai.DOT,"도중에 나가면 취소",x->AccessibilityService.ROOT=x<800?own():x<2000?q:x<4000?own():r(t,c),c,0,0);}
+  {AccessibilityNodeInfo c=n(null);c.click=false;c.t="통화";AccessibilityNodeInfo q=r(c);run(T,Ai.DOT,"대화 속 글자 '통화'는 안 누름",after(800,q),c,0,1);}
+  Store.L="보이스 콜";{AccessibilityNodeInfo t=n("Dot"),c=n("보이스 콜");t.sel=true;run(T,Ai.DOT,"가르친 이름으로 통화",after(800,r(t,c)),c,1,0);}
+  Store.L="없는 이름";{AccessibilityNodeInfo t=n("Dot"),c=n("Call");t.sel=true;run(T,Ai.DOT,"가르친 이름이 없으면 기본 이름",after(800,r(t,c)),c,1,0);} Store.L="";
+  {AccessibilityNodeInfo c=n("Send"),q=r(c);c.en=false;run(S,Ai.GPT,"사진 올라간 뒤 전송",x->{if(x>800)AccessibilityService.ROOT=q;if(x>6000)c.en=true;},c,1,0);}
+  {AccessibilityNodeInfo c=n("전송"),q=r(c);run(S,Ai.DOT,"전송 버튼 깜빡임은 무시",x->{if(x>800)AccessibilityService.ROOT=q;c.en=!(x>1500&&x<5000);},c,1,0);}
+  P="com.anthropic.claude";{AccessibilityNodeInfo c=n("음성 모드");run(T,Ai.CLAUDE,"Claude 음성",after(800,r(c)),c,1,0);}
+  P="com.google.android.apps.bard";{AccessibilityNodeInfo c=n("Open Gemini Live");run(T,Ai.GEMINI,"Gemini Live",after(800,r(c)),c,1,0);}
+  P="com.openai.chatgpt";{AccessibilityNodeInfo c=n("음성 모드");run(T,Ai.CLAUDE,"다른 앱 화면은 안 누름",after(800,r(c)),c,0,0);}
+  {DotCallService.teach(P);SystemClock.now=5000;AccessibilityNodeInfo txt=n(null);txt.t="제목";txt.click=false;AccessibilityService.ROOT=r(n("전화 걸기"),txt);Runnable x=Handler.next;x.run();AccessibilityService.ROOT=own();Handler.next.run();List<String> l=DotCallService.finishTeaching();chk("가르치기: 누를 수 있는 이름만",l.equals(Arrays.asList("전화 걸기")),l.toString());}
+  {PhotoWatch w=new PhotoWatch(100_000,7);chk("사진: 예전 것 무시",w.check(new long[]{7,90,5},101_000)==0,"");chk("사진: 저장 중 대기",w.check(new long[]{8,101,5},102_000)==0&&w.check(new long[]{8,101,9},103_000)==0,"");chk("사진: 저장 끝나면 전달",w.check(new long[]{8,101,9},104_000)==1,"");chk("사진: 2분 지나면 끝",new PhotoWatch(0,-1).check(null,120_001)==2,"");}
+  chk("끝난 뒤에는 업데이트 가능",!DotCallService.busy(),"");DotCallService.press(1,Ai.GPT);chk("버튼 찾는 중에는 업데이트 미룸",DotCallService.busy(),"");System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }
