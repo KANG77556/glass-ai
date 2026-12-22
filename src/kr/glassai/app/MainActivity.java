@@ -291,7 +291,7 @@ public class MainActivity extends Activity {
         } else {
             waiting.setTitle("글라스 버튼으로 찍어 주세요");
             waiting.setMessage("자동 촬영이 되지 않았습니다. 글라스 버튼으로 찍으면 사진이 도착하는 대로 "
-                    + ai.appName() + "(으)로 넘깁니다.");
+                    + ai.appName() + "로 넘깁니다.");
         }
     }
 
@@ -300,7 +300,7 @@ public class MainActivity extends Activity {
         long[] last = newestPhoto(this);
         AlertDialog.Builder box = new AlertDialog.Builder(this)
                 .setTitle("글라스로 사진을 찍으세요")
-                .setMessage("사진이 폰에 도착하면 " + ai.appName() + "(으)로 자동으로 넘깁니다.")
+                .setMessage("사진이 폰에 도착하면 " + ai.appName() + "로 자동으로 넘깁니다.")
                 .setPositiveButton("사진 고르기", (d, b) -> {
                     closeWaiting();
                     pick();

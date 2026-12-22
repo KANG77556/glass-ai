@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -26,6 +27,7 @@ final class Ui {
     static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
 
     private final Activity a;
+    private ScrollView shown;
 
     Ui(Activity a) {
         this.a = a;
@@ -88,7 +90,20 @@ final class Ui {
                     in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
             return in;
         });
+        int y = shown == null ? 0 : shown.getScrollY();
+        shown = scroll;
         a.setContentView(scroll);
         scroll.requestApplyInsets();
+        // 다시 그려도 보던 자리를 지킨다. 그리기 직전에 옮겨 깜박이지 않게 한다.
+        if (y > 0) {
+            scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                    scroll.scrollTo(0, y);
+                    return true;
+                }
+            });
+        }
     }
 }

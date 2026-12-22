@@ -1,4 +1,4 @@
-versionCode=5
-versionName=0.4.0
-notes=자동 업데이트 추가
-sha256=ed468c8436ed190ab2526e6c0e42d788ed7a8b7b4560eccd3ba2b4a688e993cf
+versionCode=6
+versionName=0.4.1
+notes=설정 화면이 맨 위로 튀던 문제 수정
+sha256=8bef66b8b3f2526fb156cbcd7318405bbae8ad13547a50fc670a0ca8599d902a
