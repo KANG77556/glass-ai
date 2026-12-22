@@ -10,9 +10,24 @@ def log(*a):
     s = ' '.join(map(str, a)); print(s, flush=True); report.append(s); open('out/report.txt', 'w').write('\n'.join(report))
 def check(name, good, more=''): log('통과' if good else '실패', name, more)
 def shot(name): open(f'out/{name}.png', 'wb').write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
+def bound(): return '글라스 AI 자동 통화' in ''.join(re.findall(r'Bound services:\{.*', sh('dumpsys', 'accessibility')))
+def ready():
+    # 화면을 읽는 동안 끊긴 접근성 서비스가 다시 붙을 때까지 기다린다.
+    if PKG not in sh('settings', 'get', 'secure', 'enabled_accessibility_services'): return
+    for _ in range(20):
+        if bound(): return
+        time.sleep(.5)
+    log('서비스가 다시 붙지 않음')
 def nodes():
-    sh('uiautomator', 'dump', '/sdcard/u.xml'); out = []
-    for n in re.findall(r'<node [^>]*>', sh('cat', '/sdcard/u.xml')):
+    x = ''
+    for k in range(6):
+        # 매번 다른 파일에 받아, 실패했을 때 옛 화면을 읽지 않게 한다.
+        p = f'/sdcard/u{time.time_ns()}.xml'; sh('uiautomator', 'dump', p); x = sh('cat', p)
+        if '<node' in x: break
+        time.sleep(1.5)
+    else: log('화면을 읽지 못함')
+    ready(); out = []
+    for n in re.findall(r'<node [^>]*>', x):
         g = lambda k: re.search(' ' + k + r'="([^"]*)"', n).group(1)
         out.append((g('text') or g('content-desc'), list(map(int, re.findall(r'\d+', g('bounds'))))))
     return out
@@ -61,7 +76,7 @@ step('화면', looks)
 adb('install', '-r', 'ci/fake/out/fake.apk'); sh('pm', 'set-app-links', '--package', 'com.openai.chatgpt', '2', 'all')
 def dot():
     app(); tap('닷', True); tap('통화하기'); check('자동 누르기 안내', has('자동 누르기를 켤까요')); shot('20_auto'); tap('직접 누르기'); check('권한 없이 닷 화면 열기', has('통화')); shot('21_dot')
-    sh('settings', 'put', 'secure', 'enabled_accessibility_services', SVC); sh('settings', 'put', 'secure', 'accessibility_enabled', '1'); time.sleep(4)
+    sh('settings', 'put', 'secure', 'enabled_accessibility_services', SVC); sh('settings', 'put', 'secure', 'accessibility_enabled', '1'); time.sleep(4); check('자동 누르기 서비스 켜짐', bound())
     home(); clear(); app(); tap('통화하기'); got = wait('call', 12); check('닷 자동 통화', got.count('call') == 1, got)
 step('닷', dot)
 def gpt():
@@ -100,9 +115,8 @@ def report_copy():
 step('진단', report_copy)
 def monkey():
     sh('monkey', '-p', PKG, '--pct-syskeys', '0', '-s', '7', '--throttle', '60', '1500', t=300); home(); c = crashes(); check('무작위 1500회 치명적 오류 없음', not c, c[:6])
-step('무작위', monkey)
 def update():
-    adb('uninstall', PKG); adb('install', 'ci/old.apk'); old = version()
+    sh('settings', 'put', 'secure', 'enabled_accessibility_services', '""'); adb('uninstall', PKG); adb('install', 'ci/old.apk'); old = version()
     sh('appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow'); screen(*FOLDED); app(); time.sleep(8); shot('70_update_button'); check('새 버전 버튼', has(f'새 버전 {NAME} 설치')); check('보는 중에는 설치 안 함', version() == old, version())
     home(); time.sleep(2); sh('cmd', 'jobscheduler', 'run', '-f', PKG, '1')
     for _ in range(40):
@@ -115,5 +129,6 @@ def update():
     time.sleep(10); check('버튼으로 업데이트', version() == NAME, version())
     c = crashes(); check('전체 치명적 오류 없음', not c, c[:6])
 step('업데이트', update)
+step('무작위', monkey)
 open('out/crash.txt', 'w').write(adb('logcat', '-d', '-b', 'crash')); open('out/log.txt', 'w').write(adb('logcat', '-d', '-t', '3000', '-s', 'GlassAI', 'FAKE', 'AndroidRuntime'))
 log('끝. 통과', sum(r.startswith('통과') for r in report), '실패', sum(r.startswith(('실패', '단계 오류')) for r in report))
