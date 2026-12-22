@@ -1,0 +1,119 @@
+"""가상 폰에서 앱을 실제로 눌러 보고 화면과 결과를 out/에 남긴다."""
+import os, re, subprocess, time, traceback
+PKG = 'kr.glassai.app'; SVC = PKG + '/' + PKG + '.DotCallService'; NAME = re.search(r'versionName=(\S+)', open('release/latest.txt').read()).group(1)
+os.makedirs('out', exist_ok=True); report = []
+def adb(*a, t=90):
+    try: return subprocess.run(['adb', *a], capture_output=True, text=True, timeout=t).stdout
+    except subprocess.TimeoutExpired: return ''
+def sh(*a, t=60): return adb('shell', *a, t=t)
+def log(*a):
+    s = ' '.join(map(str, a)); print(s, flush=True); report.append(s); open('out/report.txt', 'w').write('\n'.join(report))
+def check(name, good, more=''): log('통과' if good else '실패', name, more)
+def shot(name): open(f'out/{name}.png', 'wb').write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout)
+def nodes():
+    sh('uiautomator', 'dump', '/sdcard/u.xml'); out = []
+    for n in re.findall(r'<node [^>]*>', sh('cat', '/sdcard/u.xml')):
+        g = lambda k: re.search(' ' + k + r'="([^"]*)"', n).group(1)
+        out.append((g('text') or g('content-desc'), list(map(int, re.findall(r'\d+', g('bounds'))))))
+    return out
+def has(text): return any(text in t for t, b in nodes())
+def tap(text, exact=False, scroll=0):
+    for k in range(scroll + 1):
+        for t, b in nodes():
+            if t == text or (not exact and text in t):
+                sh('input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); time.sleep(1.5); return True
+        if k < scroll: sh('input', 'swipe', '500', '1500', '500', '800', '300'); time.sleep(.8)
+    log('못 찾음:', text); return False
+def fake(): return re.findall(r'FAKE\s*:\s*(.*)', sh('logcat', '-d', '-s', 'FAKE:I'))
+def clear(): sh('logcat', '-c')
+def wait(want, sec):
+    for _ in range(sec):
+        got = fake()
+        if any(want in g for g in got): return got
+        time.sleep(1)
+    return fake()
+def app(): sh('am', 'start', '-W', '-n', PKG + '/.MainActivity'); time.sleep(2)
+def home(): sh('input', 'keyevent', '3'); time.sleep(1.5)
+def screen(w, h, d=420): sh('wm', 'size', f'{w}x{h}'); sh('wm', 'density', str(d)); time.sleep(3)
+def version(): return (re.findall(r'versionName=(\S+)', sh('dumpsys', 'package', PKG)) or ['없음'])[0]
+def crashes(): return [l for l in adb('logcat', '-d', '-b', 'crash').split('\n') if PKG in l]
+def step(name, f):
+    try: f()
+    except Exception: log('단계 오류', name, traceback.format_exc()[-500:])
+
+FOLDED, OPEN = (1248, 1972), (2448, 1848)
+sh('settings', 'put', 'system', 'screen_off_timeout', '1800000'); sh('input', 'keyevent', '82')
+adb('install', '-r', f'release/glass-ai-{NAME}.apk'); adb('logcat', '-b', 'all', '-c')
+
+def looks():
+    screen(*FOLDED); app(); shot('01_first'); check('업데이트 안내', has('자동 업데이트를 켤까요')); tap('나중에'); shot('02_main')
+    check('첫 화면', has('통화하기') and has('글라스 사진으로 묻기'))
+    for n in ('ChatGPT', 'Claude', 'Gemini'): tap(n, True); shot('03_' + n)
+    tap('닷', True); tap('통화하기'); check('앱 없으면 설치 안내', has('설치되어 있지 않습니다')); shot('04_missing'); tap('닫기')
+    tap('설정', True); shot('05_settings'); check('설정 화면', has('버튼 가르치기'))
+    sh('input', 'swipe', '600', '1700', '600', '500', '300'); time.sleep(1); shot('06_settings2'); sh('input', 'keyevent', '4'); time.sleep(1)
+    screen(*OPEN); app(); shot('07_open'); tap('설정', True); shot('08_open_settings'); sh('input', 'keyevent', '4')
+    screen(1848, 2448); app(); shot('09_open_tall'); screen(*FOLDED)
+    sh('settings', 'put', 'system', 'font_scale', '1.5'); time.sleep(2); app(); shot('10_bigfont'); tap('설정', True); shot('11_bigfont_settings'); sh('input', 'keyevent', '4')
+    sh('settings', 'put', 'system', 'font_scale', '1.0'); time.sleep(2)
+step('화면', looks)
+
+adb('install', '-r', 'ci/fake/out/fake.apk'); sh('pm', 'set-app-links', '--package', 'com.openai.chatgpt', '2', 'all')
+def dot():
+    app(); tap('닷', True); tap('통화하기'); check('자동 누르기 안내', has('자동 누르기를 켤까요')); shot('20_auto'); tap('직접 누르기'); check('권한 없이 닷 화면 열기', has('통화')); shot('21_dot')
+    sh('settings', 'put', 'secure', 'enabled_accessibility_services', SVC); sh('settings', 'put', 'secure', 'accessibility_enabled', '1'); time.sleep(4)
+    home(); clear(); app(); tap('통화하기'); got = wait('call', 12); check('닷 자동 통화', got.count('call') == 1, got)
+step('닷', dot)
+def gpt():
+    clear(); app(); tap('ChatGPT', True); tap('말하기', True); got = wait('voice', 8); check('ChatGPT 음성 화면', 'voice' in got, got)
+step('ChatGPT', gpt)
+
+subprocess.run("python3 - <<'P'\nimport zlib,struct\nw=h=600\nr=b''.join(b'\\0'+bytes((x*y)%256 for x in range(w*3)) for y in range(h))\nc=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))\nopen('/tmp/p.png','wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(r))+c(b'IEND',b''))\nP", shell=True)
+def arrive(n):
+    sh('mkdir', '-p', '/sdcard/DCIM/Glasses'); adb('push', '/tmp/p.png', f'/sdcard/DCIM/Glasses/{n}.png')
+    sh('content', 'call', '--uri', 'content://media/', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(1)
+def photo():
+    clear(); app(); tap('글라스 사진으로 묻기'); shot('30_permission')
+    for t in ('Allow all', '모두 허용'):
+        if has(t): tap(t); break
+    time.sleep(1); check('사진 기다리는 창', has('글라스로 사진을 찍으세요')); shot('31_waiting')
+    screen(*OPEN); check('펼쳐도 계속 기다림', has('글라스로 사진을 찍으세요')); shot('32_waiting_open'); screen(*FOLDED)
+    arrive('a'); got = wait('photo', 12); check('새 사진과 질문 전달', any(re.match(r'photo [1-9]\d+ text .+', g) for g in got), got); shot('33_shared')
+    time.sleep(6); check('자동 전송 꺼짐이면 안 누름', 'sent' not in fake())
+step('사진', photo)
+def auto():
+    app(); tap('설정', True); tap('사진 자동 전송'); shot('34_autosend'); tap('켜기', True); sh('input', 'keyevent', '4'); time.sleep(1)
+    clear(); tap('글라스 사진으로 묻기'); time.sleep(1); arrive('b'); wait('photo', 12); got = wait('sent', 15); check('사진 자동 전송', got.count('sent') == 1, got)
+step('자동 전송', auto)
+def teach():
+    app(); tap('설정', True); tap('버튼 가르치기'); shot('40_teach'); tap('닷 통화'); tap('시작', True); time.sleep(4); app(); time.sleep(1); shot('41_choose')
+    check('버튼 이름 목록', has('통화 버튼을 고르세요') or has('닷 통화 버튼을 고르세요')); tap('통화', True); tap('버튼 가르치기'); check('배운 이름 저장', has('배움: 통화')); tap('닫기'); sh('input', 'keyevent', '4')
+step('가르치기', teach)
+def quick():
+    home(); clear(); sh('am', 'start', '-a', PKG + '.TALK', '--es', 'ai', 'GPT', '-n', PKG + '/.MainActivity'); check('바로가기', 'voice' in wait('voice', 8), fake())
+    home(); clear(); sh('cmd', 'role', 'add-role-holder', '--user', '0', 'android.app.role.ASSISTANT', PKG); check('어시스턴트 지정', PKG in sh('cmd', 'role', 'get-role-holders', 'android.app.role.ASSISTANT'))
+    sh('input', 'keyevent', '219'); check('어시스턴트 버튼으로 말하기', 'voice' in wait('voice', 10), fake()); shot('50_assist')
+    home(); clear(); sh('cmd', 'statusbar', 'add-tile', PKG + '/.QuickTile'); time.sleep(2); sh('cmd', 'statusbar', 'expand-settings'); time.sleep(2); shot('51_tile'); sh('cmd', 'statusbar', 'click-tile', PKG + '/.QuickTile'); check('빠른 설정', 'voice' in wait('voice', 10), fake()); sh('cmd', 'statusbar', 'collapse')
+step('빠른 실행', quick)
+def report_copy():
+    app(); tap('설정', True); tap('글라스 카메라 시험', scroll=3); shot('60_camera'); tap('진단 결과 복사', scroll=3); shot('61_report'); sh('input', 'keyevent', '4')
+step('진단', report_copy)
+def monkey():
+    sh('monkey', '-p', PKG, '--pct-syskeys', '0', '-s', '7', '--throttle', '60', '1500', t=300); home(); c = crashes(); check('무작위 1500회 치명적 오류 없음', not c, c[:6])
+step('무작위', monkey)
+def update():
+    adb('uninstall', PKG); adb('install', 'ci/old.apk'); old = version()
+    sh('appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow'); screen(*FOLDED); app(); time.sleep(8); shot('70_update_button'); check('새 버전 버튼', has(f'새 버전 {NAME} 설치')); check('보는 중에는 설치 안 함', version() == old, version())
+    home(); time.sleep(2); sh('cmd', 'jobscheduler', 'run', '-f', PKG, '1')
+    for _ in range(40):
+        if version() == NAME: break
+        time.sleep(1)
+    check('뒤에서 조용히 업데이트', version() == NAME, f'{old} -> {version()}'); app(); shot('71_updated')
+    adb('uninstall', PKG); adb('install', 'ci/old.apk'); sh('appops', 'set', PKG, 'REQUEST_INSTALL_PACKAGES', 'allow'); app(); time.sleep(8); tap(f'새 버전 {NAME} 설치'); time.sleep(3); shot('72_manual')
+    for t in ('Update', '업데이트'):
+        if has(t) and version() != NAME: tap(t, True); break
+    time.sleep(10); check('버튼으로 업데이트', version() == NAME, version())
+    c = crashes(); check('전체 치명적 오류 없음', not c, c[:6])
+step('업데이트', update)
+open('out/crash.txt', 'w').write(adb('logcat', '-d', '-b', 'crash')); open('out/log.txt', 'w').write(adb('logcat', '-d', '-t', '3000', '-s', 'GlassAI', 'FAKE', 'AndroidRuntime'))
+log('끝. 통과', sum(r.startswith('통과') for r in report), '실패', sum(r.startswith(('실패', '단계 오류')) for r in report))

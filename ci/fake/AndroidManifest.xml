@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 가상 폰 점검 전용. 진짜 AI 앱 대신 요청을 제대로 받는지 기록만 하는 앱이며 배포하지 않는다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.openai.chatgpt">
+    <application android:label="점검용 가짜 앱">
+        <activity android:name="ci.Fake" android:exported="true" android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="chatgpt.com" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+        <activity-alias android:name="com.openai.voice.assistant.AssistantActivity"
+            android:exported="true" android:targetActivity="ci.Fake" />
+    </application>
+</manifest>

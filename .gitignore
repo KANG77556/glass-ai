@@ -2,3 +2,4 @@ build/
 tools/
 signing.p12
 signing-pass.txt
+ci/fake/out/
