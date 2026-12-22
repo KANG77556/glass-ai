@@ -45,6 +45,7 @@ public class SettingsActivity extends Activity {
     private Ui ui;
     private Store store;
     private LinearLayout column;
+    private static final String[] READ = {"글라스만", "폰도", "꺼짐"};
     private int teaching = -1;
     private Glasses.Shot shot;
 
@@ -124,6 +125,14 @@ public class SettingsActivity extends Activity {
         row("빠른 설정에 추가", "화면을 내려 한 번에 말하기", "", this::addTile);
 
         head("사진");
+        row("답변 읽어 주기", "사진 질문의 답을 소리로 들려줍니다", !DotCallService.isOn() ? "권한 필요"
+                : READ[(int) store.number("read", Speaker.GLASSES)], this::chooseRead);
+        row("얼굴 가리기", "보내기 전에 폰 안에서 가립니다. 옆모습은 놓칠 수 있습니다",
+                store.flag("showFaces") ? "꺼짐" : "켜짐", () -> {
+                    store.flag("showFaces", !store.flag("showFaces"));
+                    draw();
+                });
+        row("자동 질문 시간", "'찍으면 자동 질문'이 저절로 꺼지는 시간", AutoAsk.minutes(this) + "분", this::chooseMinutes);
         row("질문 바꾸기", "수업이나 업무에 맞는 질문으로 고칩니다", "", this::pickQuestion);
         row("글라스 카메라 시험", "앱에서 바로 찍을 수 있는지 확인합니다", store.note("camera").isEmpty() ? "" :
                 "촬영 성공".equals(store.note("camera")) ? "성공" : "안 됨", this::testCamera);
@@ -163,7 +172,7 @@ public class SettingsActivity extends Activity {
         words.addView(ui.text(about, 14, Ui.GRAY, false));
         row.addView(words, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
         if (!value.isEmpty()) {
-            boolean good = value.equals("켜짐") || value.equals("성공");
+            boolean good = value.equals("켜짐") || value.equals("성공") || value.equals("글라스만") || value.equals("폰도");
             row.addView(ui.text(value, 15, good ? Ui.BLUE : Ui.GRAY, true),
                     new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
         }
@@ -291,6 +300,26 @@ public class SettingsActivity extends Activity {
 
     // ---------- 사진 ----------
 
+    private void chooseRead() {
+        if (needService()) return;
+        new AlertDialog.Builder(this).setTitle("답변 읽어 주기")
+                .setItems(new String[]{"글라스가 연결됐을 때만", "연결이 없으면 폰 스피커로도", "읽지 않기"}, (d, i) -> {
+                    store.saveNumber("read", i);
+                    draw();
+                })
+                .setNegativeButton("닫기", null).show();
+    }
+
+    private void chooseMinutes() {
+        int[] minutes = {30, 60, 120};
+        new AlertDialog.Builder(this).setTitle("자동 질문 시간")
+                .setItems(new String[]{"30분", "1시간", "2시간"}, (d, i) -> {
+                    store.saveNumber("autoMinutes", minutes[i]);
+                    draw();
+                })
+                .setNegativeButton("닫기", null).show();
+    }
+
     private void pickQuestion() {
         String[] names = new String[Store.QUESTION_COUNT];
         for (int i = 0; i < names.length; i++) names[i] = store.questionName(i);
@@ -401,6 +430,9 @@ public class SettingsActivity extends Activity {
         for (Ai a : Ai.values()) {
             s.append(a.title).append(": ").append(a.installed(this) ? "설치됨" : "없음").append('\n');
         }
+        s.append("읽어 주기: ").append(READ[(int) store.number("read", Speaker.GLASSES)]).append(", 결과: ")
+                .append(store.note("readResult").isEmpty() ? "없음" : store.note("readResult"))
+                .append(", 얼굴 가리기: ").append(yes(!store.flag("showFaces"))).append('\n');
         s.append("자동 업데이트: ").append(yes(Updater.enabled(this))).append(", 설치 허용: ")
                 .append(yes(Updater.allowed(this))).append('\n');
         s.append("자동 누르기: ").append(yes(DotCallService.isOn()))

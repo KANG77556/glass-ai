@@ -88,9 +88,21 @@ def gpt():
     clear(); app(); tap('ChatGPT', True); tap('말하기', True); got = wait('voice', 8); check('ChatGPT 음성 화면', 'voice' in got, got)
 step('ChatGPT', gpt)
 
-subprocess.run("python3 - <<'P'\nimport zlib,struct\nw=h=600\nr=b''.join(b'\\0'+bytes((x*y)%256 for x in range(w*3)) for y in range(h))\nc=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))\nopen('/tmp/p.png','wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(r))+c(b'IEND',b''))\nP", shell=True)
-def arrive(n):
-    sh('mkdir', '-p', '/sdcard/DCIM/Glasses'); adb('push', '/tmp/p.png', f'/sdcard/DCIM/Glasses/{n}.png')
+urllib.request.urlretrieve('https://raw.githubusercontent.com/nenadmarkus/picojs/master/examples/img.jpg', '/tmp/face.jpg')
+subprocess.run(['python3', '-c', '''import zlib,struct
+w=h=600
+r=b"".join(b"\\0"+bytes((x*y)%256 for x in range(w*3)) for y in range(h))
+c=lambda t,d:struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d))
+open("/tmp/p.png","wb").write(b"\\x89PNG\\r\\n\\x1a\\n"+c(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+c(b"IDAT",zlib.compress(r))+c(b"IEND",b""))'''], check=True)
+ANSWER = len(re.search(r'ANSWER = "([^"]+)"', open('ci/fake/Fake.java').read()).group(1))
+def reads(): return [int(x) for x in re.findall(r'GlassAI\s*:\s*read (\d+)', sh('logcat', '-d', '-s', 'GlassAI:I'))]
+def wait_read(sec):
+    for _ in range(sec):
+        if reads(): return reads()
+        time.sleep(1)
+    return []
+def arrive(n, src='/tmp/p.png'):
+    sh('mkdir', '-p', '/sdcard/DCIM/Glasses'); adb('push', src, f'/sdcard/DCIM/Glasses/{n}{src[-4:]}')
     sh('content', 'call', '--uri', 'content://media/', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(1)
 def photo():
     clear(); app(); tap('글라스 사진으로 묻기'); shot('30_permission')
@@ -98,7 +110,7 @@ def photo():
         if has(t): tap(t); break
     time.sleep(1); check('사진 기다리는 창', has('글라스로 사진을 찍으세요')); shot('31_waiting')
     screen(*OPEN); check('펼쳐도 계속 기다림', has('글라스로 사진을 찍으세요')); shot('32_waiting_open'); screen(*FOLDED)
-    arrive('a'); got = wait('photo', 12); check('새 사진과 질문 전달', any(re.match(r'photo [1-9]\d+ text .+', g) for g in got), got); shot('33_shared')
+    arrive('a'); got = wait('photo', 12); check('새 사진과 질문 전달', any(re.match(r'photo [1-9]\d+ count 1 from media text .+', g) for g in got), got); shot('33_shared')
     time.sleep(6); check('자동 전송 꺼짐이면 안 누름', 'sent' not in fake())
 step('사진', photo)
 def auto():
@@ -109,6 +121,23 @@ def teach():
     app(); tap('설정', True); tap('버튼 가르치기'); shot('40_teach'); tap('닷 통화'); tap('시작', True); time.sleep(4); app(); time.sleep(1); shot('41_choose')
     check('버튼 이름 목록', has('통화 버튼을 고르세요') or has('닷 통화 버튼을 고르세요')); tap('통화', True); tap('버튼 가르치기'); check('배운 이름 저장', has('배움: 통화')); tap('닫기'); sh('input', 'keyevent', '4')
 step('가르치기', teach)
+def read():
+    app(); tap('설정', True); tap('답변 읽어 주기', scroll=2); shot('42_read'); tap('폰 스피커로도'); check('읽어 주기 설정', has('폰도')); shot('43_settings_photo'); sh('input', 'keyevent', '4'); time.sleep(1)
+    clear(); tap('글라스 사진으로 묻기'); time.sleep(1); arrive('c'); wait('sent', 25); shot('44_answering'); got = wait_read(40); check('답이 끝난 뒤 답만 읽기', got == [ANSWER], f'{got} 기대 {ANSWER}'); shot('45_answered')
+step('읽어 주기', read)
+def faces():
+    clear(); app(); time.sleep(1); tap('글라스 사진으로 묻기'); time.sleep(1); arrive('d', '/tmp/face.jpg'); got = wait('photo', 15); shot('46_faces'); check('얼굴 가린 사본 전달', any('from kr.glassai.app.share' in g for g in got), got)
+    adb('pull', '/sdcard/Android/data/com.openai.chatgpt/files/got0.img', 'out/47_hidden.jpg'); wait_read(40)
+step('얼굴 가리기', faces)
+def pages():
+    clear(); app(); tap('여러 장', True); check('여러 장 창', has('모인 사진: 0장')); arrive('e'); arrive('f'); arrive('g'); time.sleep(6); shot('48_pages'); check('세 장 모임', has('모인 사진: 3장')); tap('보내기', True); got = wait('photo', 15); check('여러 장 전달', any('count 3' in g for g in got), got); wait_read(40)
+step('여러 장', pages)
+def hands_free():
+    app(); tap('찍으면 자동 질문 켜기'); shot('49_auto_ask'); tap('켜기', True); time.sleep(1); check('자동 질문 켜짐', has('자동 질문 중')); shot('49_auto_on'); home(); time.sleep(4)
+    clear(); arrive('h'); got = wait('sent', 25); check('홈 화면에서 찍기만 해도 질문', any('count 1' in g for g in got) and got.count('sent') == 1, got); got = wait_read(40); check('자동 질문의 답 읽기', got == [ANSWER], got); time.sleep(12)
+    home(); clear(); arrive('i'); got = wait('sent', 40); check('두 번째 사진도 한 번만', got.count('sent') == 1, got); wait_read(40); time.sleep(8); check('같은 사진 반복 없음', fake().count('sent') == 1, fake())
+    app(); tap('자동 질문 중'); check('자동 질문 끄기', has('찍으면 자동 질문 켜기')); home(); clear(); arrive('j'); time.sleep(8); check('끄면 보내지 않음', not fake(), fake())
+step('자동 질문', hands_free)
 def quick():
     home(); clear(); sh('am', 'start', '-a', PKG + '.TALK', '--es', 'ai', 'GPT', '-n', PKG + '/.MainActivity'); check('바로가기', 'voice' in wait('voice', 8), fake())
     home(); clear(); sh('cmd', 'role', 'add-role-holder', '--user', '0', 'android.app.role.ASSISTANT', PKG); check('어시스턴트 지정', PKG in sh('cmd', 'role', 'get-role-holders', 'android.app.role.ASSISTANT'))

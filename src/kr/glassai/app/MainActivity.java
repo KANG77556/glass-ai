@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
+import android.content.ClipData;
 import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
@@ -29,6 +30,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
 import java.util.function.IntConsumer;
 
 /** 1안 '버튼 하나' 화면. 글라스 소리는 각 공식 앱이 블루투스로 주고받는다. */
@@ -39,7 +45,11 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK = 2;
     private static final int REQ_CAMERA = 3;
     private static final int REQ_GLASSES = 4;
+    private static final int REQ_AUTO = 5;
     private static final long RECENT_SECONDS = 60;
+    private static final int MAX_PHOTOS = 10;
+    /** 이 화면에서 사진을 기다리는 중. 자동 질문과 겹쳐 두 번 보내지 않게 한다. */
+    static volatile boolean collecting;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Ui ui;
@@ -51,6 +61,9 @@ public class MainActivity extends Activity {
     private AlertDialog waiting;
     private PhotoWatch watch;
     private Glasses.Shot shot;
+    private List<Uri> pages;
+    private long pagesFrom;
+    private long pagesLast;
 
     private final AudioDeviceCallback devices = new AudioDeviceCallback() {
         @Override
@@ -65,6 +78,7 @@ public class MainActivity extends Activity {
     };
 
     private final Runnable watchPhoto = this::watchPhoto;
+    private final Runnable watchPages = this::watchPages;
 
     static Intent intent(Context c, String action) {
         return new Intent(action).setClass(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -113,6 +127,7 @@ public class MainActivity extends Activity {
         super.onResume();
         draw(); // 설정에서 바꾼 질문과 버튼을 반영한다.
         KeyguardManager lock = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        Speaker.stop(); // 앱으로 돌아오면 읽던 것을 멈춘다.
         Updater.refresh = this::draw;
         Updater.onOpen(this);
         if (pending == null) askUpdatePermission();
@@ -230,7 +245,7 @@ public class MainActivity extends Activity {
     }
 
     private void askPhoto() {
-        if (watch != null || missingApp()) return;
+        if (watch != null || pages != null || missingApp()) return;
         Glasses glasses = Glasses.find(this);
         if (glasses != null && glasses.hasCamera && askCameraPermission(glasses)) return;
         if (!granted(photoPermission()) && !store.flag("photosAsked")) {
@@ -251,7 +266,7 @@ public class MainActivity extends Activity {
         // 방금 글라스 버튼으로 찍은 사진이 있으면 그것을 보낸다.
         if (newest != null && System.currentTimeMillis() / 1000 - newest[1] <= RECENT_SECONDS
                 && newest[0] != store.number("lastSent", -1)) {
-            send(photoUri(newest[0]));
+            sendOne(newest[0]);
             return;
         }
         showWaiting(new PhotoWatch(System.currentTimeMillis(), newest == null ? -1 : newest[0]));
@@ -284,7 +299,7 @@ public class MainActivity extends Activity {
         if (watch == null) return;
         if (photo != null) {
             closeWaiting();
-            send(photo);
+            send(Collections.singletonList(photo));
         } else if (!granted(photoPermission())) {
             waiting.setTitle("자동 촬영이 되지 않았습니다");
             waiting.setMessage("글라스 버튼으로 찍은 뒤 '사진 고르기'를 누르세요.");
@@ -297,6 +312,7 @@ public class MainActivity extends Activity {
 
     private void showWaiting(PhotoWatch w) {
         watch = w;
+        collecting = true;
         long[] last = newestPhoto(this);
         AlertDialog.Builder box = new AlertDialog.Builder(this)
                 .setTitle("글라스로 사진을 찍으세요")
@@ -310,7 +326,7 @@ public class MainActivity extends Activity {
         if (last != null) {
             box.setNeutralButton("마지막 사진", (d, b) -> {
                 closeWaiting();
-                send(photoUri(last[0]));
+                sendOne(last[0]);
             });
         }
         waiting = box.show();
@@ -326,12 +342,15 @@ public class MainActivity extends Activity {
             return;
         }
         closeWaiting();
-        if (state == PhotoWatch.READY) send(photoUri(newest[0]));
+        if (state == PhotoWatch.READY) sendOne(newest[0]);
         else toast("새 사진이 도착하지 않았습니다. 삼성 글라스 앱에서 '사진 바로 가져오기'를 켰는지 확인하세요.");
     }
 
     private void closeWaiting() {
         handler.removeCallbacks(watchPhoto);
+        handler.removeCallbacks(watchPages);
+        collecting = false;
+        pages = null;
         if (shot != null) shot.cancel();
         AlertDialog d = waiting;
         shot = null;
@@ -359,34 +378,180 @@ public class MainActivity extends Activity {
     private void pick() {
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_PICK);
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), REQ_PICK);
         } catch (RuntimeException e) {
             toast("사진 선택 화면을 열지 못했습니다.");
         }
     }
 
-    private void send(Uri photo) {
+    private void sendOne(long id) {
+        store.saveNumber("lastSent", id);
+        send(Collections.singletonList(photoUri(id)));
+    }
+
+    private void send(List<Uri> photos) {
         boolean auto = store.flag("autoSend") && DotCallService.isOn();
-        if (!ai.ask(this, photo, store.questionText(store.question()), auto)) {
-            toast("사진을 보내지 못했습니다.");
+        Asker.send(this, ai, photos, auto, (problem, hidden) -> {
+            if (problem != null) {
+                toast(problem + ".");
+                return;
+            }
+            String text = hidden > 0 ? "얼굴 " + hidden + "개를 가렸습니다. " : "";
+            if (!auto) text += "전송 버튼을 누르면 답이 나옵니다.";
+            if (!text.isEmpty()) toast(text.trim());
+        });
+    }
+
+    // ---------- 여러 장 ----------
+
+    private void askPages() {
+        if (watch != null || pages != null || missingApp()) return;
+        if (!granted(photoPermission())) {
+            toast("보낼 사진을 여러 장 고르세요.");
+            pick();
             return;
         }
-        if ("media".equals(photo.getAuthority())) store.saveNumber("lastSent", ContentUris.parseId(photo));
-        if (!auto) toast("전송 버튼을 누르면 답이 나옵니다.");
+        pages = new ArrayList<>();
+        pagesFrom = System.currentTimeMillis() / 1000;
+        long[] newest = newestPhoto(this);
+        pagesLast = newest == null ? -1 : newest[0];
+        collecting = true;
+        boolean direct = canShoot(Glasses.find(this));
+        waiting = new AlertDialog.Builder(this)
+                .setTitle("여러 장 찍기")
+                .setMessage(pagesText())
+                .setPositiveButton("보내기", null)
+                .setNeutralButton(direct ? "한 장 찍기" : "사진 고르기", null)
+                .setNegativeButton("취소", (d, b) -> closeWaiting())
+                .setOnCancelListener(d -> closeWaiting())
+                .show();
+        waiting.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (pages.isEmpty()) {
+                toast("아직 도착한 사진이 없습니다.");
+                return;
+            }
+            List<Uri> all = pages;
+            store.saveNumber("lastSent", pagesLast);
+            closeWaiting();
+            send(all);
+        });
+        waiting.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            if (!direct) {
+                closeWaiting();
+                pick();
+            } else if (shot == null) {
+                shootPage();
+            }
+        });
+        handler.postDelayed(watchPages, 700);
+    }
+
+    private String pagesText() {
+        return "글라스로 찍으면 여기에 모입니다. 다 찍으면 보내기를 누르세요.\n\n모인 사진: "
+                + pages.size() + "장 (최대 " + MAX_PHOTOS + "장)";
+    }
+
+    private void shootPage() {
+        Glasses g = Glasses.find(this);
+        if (g == null || pages.size() >= MAX_PHOTOS) return;
+        shot = g.shoot(handler, (photo, reason) -> {
+            shot = null;
+            if (pages == null) return;
+            if (photo == null) {
+                toast("글라스 버튼으로 찍어 주세요. (" + reason + ")");
+                return;
+            }
+            pages.add(photo);
+            waiting.setMessage(pagesText());
+        });
+    }
+
+    private void watchPages() {
+        if (pages == null) return;
+        // 막 도착한 사진은 저장이 끝나도록 2초 지난 것만 모은다.
+        long ready = System.currentTimeMillis() / 1000 - 2;
+        try (Cursor q = getContentResolver().query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                new String[]{"_id"}, "relative_path LIKE ? AND _size > 0 AND _id > ? AND date_added BETWEEN ? AND ?",
+                new String[]{"DCIM/Glasses%", String.valueOf(pagesLast), String.valueOf(pagesFrom - 5),
+                        String.valueOf(ready)}, "_id")) {
+            while (q != null && q.moveToNext() && pages.size() < MAX_PHOTOS) {
+                pagesLast = q.getLong(0);
+                pages.add(photoUri(pagesLast));
+                waiting.setMessage(pagesText());
+            }
+        } catch (RuntimeException ignored) {
+            // 권한이 도중에 꺼진 경우
+        }
+        handler.postDelayed(watchPages, 700);
+    }
+
+    // ---------- 자동 질문 ----------
+
+    private void toggleAuto() {
+        if (AutoAsk.on(this)) {
+            AutoAsk.turnOff(this);
+            draw();
+            return;
+        }
+        if (missingApp()) return;
+        if (!DotCallService.isOn()) {
+            new AlertDialog.Builder(this)
+                    .setMessage("자동 질문은 '자동 누르기 권한'이 필요합니다. 접근성의 '설치된 앱'에서 "
+                            + "'글라스 AI 자동 통화'를 켜 주세요.")
+                    .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                    .setNegativeButton("닫기", null)
+                    .show();
+            return;
+        }
+        if (!granted(photoPermission())) {
+            requestPermissions(new String[]{photoPermission()}, REQ_AUTO);
+            return;
+        }
+        if (store.flag("autoKnown")) {
+            startAuto();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("찍으면 자동 질문")
+                .setMessage("켜 둔 " + AutoAsk.minutes(this) + "분 동안 글라스로 찍은 사진을 확인 없이 고른 AI로 보냅니다."
+                        + "\n\n그동안 폰 화면이 켜져 있습니다. 폰을 주머니에 넣을 때는 끄세요.")
+                .setPositiveButton("켜기", (d, w) -> {
+                    store.flag("autoKnown", true);
+                    startAuto();
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    private void startAuto() {
+        AutoAsk.turnOn(this);
+        draw();
+        toast("이제 글라스로 찍으면 " + ai.appName() + "에 묻습니다.");
     }
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == REQ_AUTO) {
+            if (granted(photoPermission())) toggleAuto();
+            else toast("사진 권한을 '모두 허용'해야 자동 질문을 쓸 수 있습니다.");
+            return;
+        }
         askPhoto(); // 다음 단계로 넘어간다. 같은 권한은 다시 묻지 않는다.
     }
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (code == REQ_PICK && result == RESULT_OK && data != null && data.getData() != null) {
-            send(data.getData());
+        if (code != REQ_PICK || result != RESULT_OK || data == null) return;
+        List<Uri> chosen = new ArrayList<>();
+        ClipData clip = data.getClipData();
+        for (int i = 0; clip != null && i < clip.getItemCount() && i < MAX_PHOTOS; i++) {
+            chosen.add(clip.getItemAt(i).getUri());
         }
+        if (chosen.isEmpty() && data.getData() != null) chosen.add(data.getData());
+        if (!chosen.isEmpty()) send(chosen);
     }
 
     // ---------- 화면 ----------
@@ -488,8 +653,19 @@ public class MainActivity extends Activity {
             store.question(i);
             draw();
         }), Ui.size(Ui.MATCH, Ui.WRAP, 0));
-        column.addView(ui.button("글라스 사진으로 묻기", 18, Ui.INK, Color.WHITE, ui.dp(20), this::askPhoto),
-                Ui.size(Ui.MATCH, ui.dp(64), ui.dp(10)));
+        LinearLayout photo = new LinearLayout(this);
+        photo.addView(ui.button("글라스 사진으로 묻기", 18, Ui.INK, Color.WHITE, ui.dp(20), this::askPhoto),
+                new LinearLayout.LayoutParams(0, ui.dp(64), 1));
+        LinearLayout.LayoutParams side = new LinearLayout.LayoutParams(ui.dp(88), ui.dp(64));
+        side.leftMargin = ui.dp(8);
+        photo.addView(ui.button("여러 장", 16, Ui.SOFT, Ui.INK, ui.dp(20), this::askPages), side);
+        column.addView(photo, Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(10)));
+
+        boolean auto = AutoAsk.on(this);
+        String label = auto ? "자동 질문 중 (" + DateFormat.getTimeInstance(DateFormat.SHORT)
+                .format(new Date(AutoAsk.until(this))) + "까지) 끄기" : "찍으면 자동 질문 켜기";
+        column.addView(ui.button(label, 16, auto ? Ui.BLUE : Ui.SOFT, auto ? Color.WHITE : Ui.INK, ui.dp(16),
+                this::toggleAuto), Ui.size(Ui.MATCH, ui.dp(52), ui.dp(8)));
 
         ui.show(column);
         showStatus();

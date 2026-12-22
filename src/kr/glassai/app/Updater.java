@@ -153,7 +153,7 @@ public final class Updater extends BroadcastReceiver {
 
     /** 설치하면 앱이 잠시 꺼지므로 앱을 보는 중이거나 버튼을 누르는 중이면 미룬다. */
     private static boolean blocked(boolean manual) {
-        return DotCallService.busy() || (!manual && visible > 0);
+        return DotCallService.busy() || Speaker.speaking() || (!manual && (visible > 0 || AutoAsk.running()));
     }
 
     private static void install(Context c, File apk, boolean manual) throws IOException {

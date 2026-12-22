@@ -1,9 +1,11 @@
 package kr.glassai.app;
 
 import android.accessibilityservice.AccessibilityService;
+import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Toast;
@@ -18,7 +20,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 사용자가 말하기, 사진 자동 전송, 버튼 가르치기를 눌렀을 때만 해당 AI 앱의 화면을 살펴본다.
+ * 사용자가 말하기, 사진 묻기, 버튼 가르치기를 눌렀거나 자동 질문을 켜 둔 동안에만 해당 AI 앱의 화면을 살펴본다.
  * 버튼은 한 번만 누르고, 이름이 겹치거나 앱에서 나가면 누르지 않는다.
  * 닷 통화의 원리는 공개 소스 Dot Voice(MIT)를 참고했다.
  */
@@ -31,6 +33,11 @@ public class DotCallService extends AccessibilityService {
             "gemini live", "open gemini live", "start gemini live", "live", "gemini live 열기", "gemini live 시작");
     private static final Set<String> SEND = set("send", "send message", "send prompt", "submit",
             "보내기", "전송", "메시지 보내기", "메시지 전송", "프롬프트 보내기", "제출");
+
+    private static final Set<String> STOP = set("stop", "stop generating", "stop streaming", "stop response",
+            "중지", "생성 중지", "스트리밍 중지", "응답 중지", "답변 중지", "대답 생성 중지");
+    /** 보낸 질문의 답이 나오기를 기다리는 단계. */
+    private static final int READ = 2;
 
     private static DotCallService instance;
     /** 실패했을 때 진단용으로 남기는 짧은 버튼 이름. */
@@ -48,6 +55,12 @@ public class DotCallService extends AccessibilityService {
     private boolean entered;
     private boolean tabClicked;
     private boolean active;
+    private String question = "";
+    private boolean readNext;
+    private boolean asked;
+    private Set<String> before = new HashSet<>();
+    private String answer = "";
+    private long steadySince;
 
     private static final class Item {
         final String label;
@@ -89,6 +102,29 @@ public class DotCallService extends AccessibilityService {
     static void press(int kind, Ai ai) {
         DotCallService s = instance;
         if (s == null) return;
+        Speaker.stop();
+        s.readNext = false;
+        s.begin(kind, ai);
+    }
+
+    /** 사진을 넘긴 직후에 부른다. 전송 버튼을 누르고, 답이 나오면 읽는다. */
+    static void afterShare(Ai ai, String question, boolean send, boolean read) {
+        DotCallService s = instance;
+        if (s == null || (!send && !read)) return;
+        s.question = plain(question);
+        s.readNext = send && read;
+        s.asked = false;
+        s.before = new HashSet<>();
+        s.answer = "";
+        s.begin(send ? Store.SEND : READ, ai);
+    }
+
+    static void attachAuto() {
+        if (instance != null) AutoAsk.attach(instance);
+    }
+
+    private void begin(int kind, Ai ai) {
+        DotCallService s = this;
         s.handler.removeCallbacks(s.tick);
         s.kind = kind;
         s.ai = ai;
@@ -142,7 +178,7 @@ public class DotCallService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         boolean inside = root != null && ai.pkg.equals(String.valueOf(root.getPackageName()));
         // 사진은 올라가는 시간이 있어 조금 더 기다린다.
-        if (elapsed >= (kind == Store.SEND ? 30_000 : 18_000)) {
+        if (elapsed >= (kind == READ ? 120_000 : kind == Store.SEND ? 30_000 : 18_000)) {
             if (inside) failed();
             return false;
         }
@@ -151,6 +187,7 @@ public class DotCallService extends AccessibilityService {
         entered = true;
 
         List<Item> items = scan(root);
+        if (kind == READ) return listen(root, items);
         lastLabels = names(items);
         AccessibilityNodeInfo mine = only(items, learned.isEmpty() ? set() : set(learned), false);
 
@@ -163,7 +200,15 @@ public class DotCallService extends AccessibilityService {
             // 사진이 붙기 전에 질문만 먼저 보내지 않도록 버튼이 잠시 유지되는지 본다.
             if (readySince == 0) readySince = elapsed;
             if (elapsed - readySince < 2_000) return true;
-            return finish(send);
+            Set<String> old = new HashSet<>();
+            for (Line l : lines(root)) old.add(l.text);
+            if (finish(send) || !readNext || !lastLabels.isEmpty()) return false;
+            readNext = false;
+            before = old;
+            asked = true;
+            kind = READ;
+            startedAt = SystemClock.elapsedRealtime();
+            return true;
         }
 
         if (ai != Ai.DOT) {
@@ -197,7 +242,115 @@ public class DotCallService extends AccessibilityService {
         return false;
     }
 
+    // ---------- 답 읽기 ----------
+
+    /** 질문 아래에 새로 생긴 글자가 더 늘어나지 않으면 답이 끝난 것으로 보고 읽는다. */
+    private boolean listen(AccessibilityNodeInfo root, List<Item> items) {
+        long now = SystemClock.elapsedRealtime();
+        List<Line> lines = lines(root);
+        int below = Integer.MIN_VALUE;
+        for (Line l : lines) if (isQuestion(l.text)) below = Math.max(below, l.bottom);
+        if (!asked) { // 사용자가 전송을 직접 누를 때까지 기다린다.
+            if (below == Integer.MIN_VALUE || writing(root)) {
+                before = new HashSet<>();
+                for (Line l : lines) before.add(l.text);
+                return true;
+            }
+            asked = true;
+            startedAt = now;
+        }
+        StringBuilder s = new StringBuilder();
+        for (Line l : lines) {
+            if (before.contains(l.text) || isQuestion(l.text) || l.top < below - 4 || !worthReading(l)) continue;
+            if (s.length() > 0) s.append('\n');
+            s.append(l.text);
+        }
+        String seenNow = s.toString();
+        if (!seenNow.equals(answer)) {
+            answer = seenNow;
+            steadySince = now;
+            return true;
+        }
+        if (answer.isEmpty()) return true;
+        boolean growing = false;
+        for (Item i : items) if (i.described && STOP.contains(i.label)) growing = true;
+        if (now - steadySince < (growing ? 12_000 : 2_500)) return true;
+        Log.i("GlassAI", "read " + answer.length());
+        new Store(this).note("readResult", answer.length() + "자 읽음");
+        Speaker.say(this, answer);
+        answer = "";
+        return false;
+    }
+
+    private boolean isQuestion(String text) {
+        String head = question.length() > 20 ? question.substring(0, 20) : question;
+        return !head.isEmpty() && text.startsWith(head);
+    }
+
+    /** 입력창에 질문이 아직 남아 있는지. */
+    private boolean writing(AccessibilityNodeInfo node) {
+        if (node.isEditable() && node.getText() != null && isQuestion(plain(node.getText()))) return true;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null && writing(child)) return true;
+        }
+        return false;
+    }
+
+    private static boolean worthReading(Line l) {
+        String t = l.text;
+        if (t.length() < 2 || (l.button && t.length() < 15)) return false;
+        if (t.length() < 20 && t.matches(".*(중|…|\\.\\.\\.)$")) return false; // '생각 중' 같은 진행 표시
+        return !(t.contains("실수") && t.contains("수 있")) && !t.contains("can make mistakes");
+    }
+
+    private static final class Line {
+        final String text;
+        final int top;
+        final int bottom;
+        final boolean button;
+
+        Line(String text, Rect r, boolean button) {
+            this.text = text;
+            this.top = r.top;
+            this.bottom = r.bottom;
+            this.button = button;
+        }
+    }
+
+    private static List<Line> lines(AccessibilityNodeInfo root) {
+        List<Line> out = new ArrayList<>();
+        collect(root, out, 0);
+        out.sort((a, b) -> Integer.compare(a.top, b.top));
+        return out;
+    }
+
+    private static void collect(AccessibilityNodeInfo node, List<Line> out, int depth) {
+        if (depth > 60 || out.size() > 300) return;
+        if (node.isVisibleToUser() && !node.isEditable() && node.getText() != null) {
+            String t = plain(node.getText());
+            if (!t.isEmpty()) {
+                Rect r = new Rect();
+                node.getBoundsInScreen(r);
+                out.add(new Line(t, r, node.isClickable()));
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) collect(child, out, depth + 1);
+        }
+    }
+
+    private static String plain(CharSequence s) {
+        return s.toString().replaceAll("\\s+", " ").trim();
+    }
+
     private void failed() {
+        if (kind == READ) {
+            new Store(this).note("readResult", "답을 찾지 못함");
+            Speaker.say(this, "답을 읽지 못했습니다. 폰을 확인하세요.");
+            return;
+        }
         String what = kind == Store.SEND ? "전송 버튼" : ai == Ai.DOT ? "통화 버튼" : "음성 버튼";
         Toast.makeText(this, what + "을 찾지 못했습니다. 직접 누른 뒤 글라스 AI 설정에서 버튼을 가르쳐 주세요.",
                 Toast.LENGTH_LONG).show();
@@ -276,12 +429,16 @@ public class DotCallService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
+        AutoAsk.attach(this);
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacks(tick);
-        if (instance == this) instance = null;
+        if (instance == this) {
+            AutoAsk.detach();
+            instance = null;
+        }
         super.onDestroy();
     }
 

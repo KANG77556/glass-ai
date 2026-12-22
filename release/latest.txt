@@ -1,4 +1,4 @@
-versionCode=6
-versionName=0.4.1
-notes=설정 화면이 맨 위로 튀던 문제 수정
-sha256=8bef66b8b3f2526fb156cbcd7318405bbae8ad13547a50fc670a0ca8599d902a
+versionCode=7
+versionName=0.5.0
+notes=답변 읽어 주기, 찍으면 자동 질문, 얼굴 가리기, 여러 장 묻기
+sha256=916fbd2d714f55a9a6da2acd28f5330744f308b86087969f48a89b6bc418505a

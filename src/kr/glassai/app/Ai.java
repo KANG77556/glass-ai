@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 
+import java.util.ArrayList;
+
 /** 폰에 설치된 공식 AI 앱. API 키를 쓰지 않고 각 앱의 로그인과 구독을 그대로 쓴다. */
 enum Ai {
     DOT("닷", "com.openai.chatgpt", 0xFF5B2BD9),
@@ -58,20 +60,25 @@ enum Ai {
         return launch != null && start(c, launch);
     }
 
+    static final int FAILED = 0;
+    static final int DIRECT = 1;
+    static final int CHOSEN = 2;
+
     /** 사진과 질문을 앱에 넘긴다. 앱이 직접 받지 못하면 공유 목록을 보여 준다. */
-    boolean ask(Context c, Uri photo, String question, boolean autoSend) {
-        String type = c.getContentResolver().getType(photo);
-        Intent send = new Intent(Intent.ACTION_SEND)
-                .setType(type != null ? type : "image/jpeg")
-                .putExtra(Intent.EXTRA_STREAM, photo)
+    int ask(Context c, ArrayList<Uri> photos, String question) {
+        boolean many = photos.size() > 1;
+        String type = many ? null : c.getContentResolver().getType(photos.get(0));
+        Intent send = new Intent(many ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND)
+                .setType(many ? "image/*" : type != null ? type : "image/jpeg")
                 .putExtra(Intent.EXTRA_TEXT, question)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        send.setClipData(ClipData.newRawUri("photo", photo));
-        if (start(c, new Intent(send).setPackage(pkg))) {
-            if (autoSend) DotCallService.press(Store.SEND, this);
-            return true;
-        }
-        return start(c, Intent.createChooser(send, "사진을 보낼 앱"));
+        if (many) send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, photos);
+        else send.putExtra(Intent.EXTRA_STREAM, photos.get(0));
+        ClipData clip = ClipData.newRawUri("photo", photos.get(0));
+        for (int i = 1; i < photos.size(); i++) clip.addItem(new ClipData.Item(photos.get(i)));
+        send.setClipData(clip);
+        if (start(c, new Intent(send).setPackage(pkg))) return DIRECT;
+        return start(c, Intent.createChooser(send, "사진을 보낼 앱")) ? CHOSEN : FAILED;
     }
 
     void openStore(Context c) {
