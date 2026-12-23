@@ -16,7 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** 두 화면이 함께 쓰는 모양과 간격. */
+/** 여러 화면이 함께 쓰는 모양과 간격. */
 final class Ui {
     static final int INK = 0xFF101318;
     static final int SOFT = 0xFFEEF1F5;
@@ -73,6 +73,44 @@ final class Ui {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
         p.topMargin = top;
         return p;
+    }
+
+    /** 제목과 닫기 버튼이 있는 새 화면. */
+    LinearLayout page(String title) {
+        LinearLayout column = new LinearLayout(a);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(24), dp(16), dp(24), dp(32));
+        LinearLayout top = new LinearLayout(a);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(text(title, 28, INK, true), new LinearLayout.LayoutParams(0, WRAP, 1));
+        top.addView(button("닫기", 15, SOFT, INK, dp(22), a::finish), new LinearLayout.LayoutParams(dp(68), dp(48)));
+        column.addView(top, size(MATCH, WRAP, 0));
+        return column;
+    }
+
+    void head(LinearLayout column, String title) {
+        column.addView(text(title, 15, BLUE, true), size(MATCH, WRAP, dp(28)));
+    }
+
+    /** 제목, 설명, 상태가 있는 한 줄. */
+    void row(LinearLayout column, String title, String about, String value, int color, Runnable click) {
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setMinimumHeight(dp(64));
+        row.setBackground(shape(SOFT, dp(16)));
+        row.setOnClickListener(v -> click.run());
+        LinearLayout words = new LinearLayout(a);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.addView(text(title, 17, INK, true));
+        words.addView(text(about, 14, GRAY, false));
+        row.addView(words, new LinearLayout.LayoutParams(0, WRAP, 1));
+        if (!value.isEmpty()) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(WRAP, WRAP);
+            p.leftMargin = dp(12);
+            row.addView(text(value, 15, color, true), p);
+        }
+        column.addView(row, size(MATCH, WRAP, dp(8)));
     }
 
     /** 접은 화면은 꽉 차게, 펼친 화면은 가운데로 모은다. */

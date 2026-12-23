@@ -15,6 +15,8 @@ final class Store {
             {"요약", "이 사진 속 내용을 한국어로 핵심만 요약해줘."},
     };
     static final int QUESTION_COUNT = QUESTIONS.length;
+    /** 정해 둔 질문 대신 찍은 뒤에 말로 묻는다. */
+    static final int VOICE = QUESTION_COUNT;
 
     private final SharedPreferences p;
 
@@ -31,7 +33,7 @@ final class Store {
     }
 
     int question() {
-        return Math.max(0, Math.min(QUESTION_COUNT - 1, p.getInt("question", 0)));
+        return Math.max(0, Math.min(VOICE, p.getInt("question", 0)));
     }
 
     void question(int i) {

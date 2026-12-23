@@ -114,7 +114,7 @@ final class AutoAsk {
             handler.postDelayed(tick, 700);
             return;
         }
-        if (DotCallService.busy() || Speaker.speaking()) {
+        if (DotCallService.busy() || Speaker.speaking() || ListenActivity.active()) {
             handler.postDelayed(tick, 1000);
             return;
         }
@@ -127,9 +127,9 @@ final class AutoAsk {
         skip(newest);
         Store store = new Store(c);
         store.saveNumber("lastSent", newest[0]);
-        Speaker.say(c, "물어볼게요.");
-        Asker.send(c, store.ai(), Collections.singletonList(ContentUris.withAppendedId(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, newest[0])), true, (problem, hidden) -> {
+        if (store.question() != Store.VOICE) Speaker.say(c, "물어볼게요.");
+        Asker.start(c, store.ai(), Collections.singletonList(ContentUris.withAppendedId(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, newest[0])), true, true, (problem, hidden) -> {
             Log.i("GlassAI", "auto " + (problem == null ? "sent" : problem));
             if (problem != null) Speaker.say(c, problem + ".");
         });

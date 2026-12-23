@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 사용자가 말하기, 사진 묻기, 버튼 가르치기를 눌렀거나 자동 질문을 켜 둔 동안에만 해당 AI 앱의 화면을 살펴본다.
+ * 사용자가 말하기, 사진 묻기, 점검, 버튼 가르치기를 눌렀거나 자동 질문을 켜 둔 동안에만 해당 AI 앱의 화면을 살펴본다.
  * 버튼은 한 번만 누르고, 이름이 겹치거나 앱에서 나가면 누르지 않는다.
  * 닷 통화의 원리는 공개 소스 Dot Voice(MIT)를 참고했다.
  */
@@ -36,6 +36,11 @@ public class DotCallService extends AccessibilityService {
 
     private static final Set<String> STOP = set("stop", "stop generating", "stop streaming", "stop response",
             "중지", "생성 중지", "스트리밍 중지", "응답 중지", "답변 중지", "대답 생성 중지");
+    interface Heard {
+        /** 화면에서 찾은 답. 못 찾았으면 null이고 problem에 까닭이 있다. */
+        void done(String text, String problem);
+    }
+
     /** 보낸 질문의 답이 나오기를 기다리는 단계. */
     private static final int READ = 2;
 
@@ -57,6 +62,8 @@ public class DotCallService extends AccessibilityService {
     private boolean active;
     private String question = "";
     private boolean readNext;
+    private boolean aloud;
+    private Heard heard;
     private boolean asked;
     private Set<String> before = new HashSet<>();
     private String answer = "";
@@ -103,20 +110,31 @@ public class DotCallService extends AccessibilityService {
         DotCallService s = instance;
         if (s == null) return;
         Speaker.stop();
+        s.tell(null, "다른 일을 시작함");
         s.readNext = false;
         s.begin(kind, ai);
     }
 
-    /** 사진을 넘긴 직후에 부른다. 전송 버튼을 누르고, 답이 나오면 읽는다. */
-    static void afterShare(Ai ai, String question, boolean send, boolean read) {
+    /** 사진을 넘긴 직후에 부른다. 전송 버튼을 누르고, 답이 나오면 소리로 읽거나 heard에 알린다. */
+    static void afterShare(Ai ai, String question, boolean send, boolean aloud, Heard heard) {
         DotCallService s = instance;
+        boolean read = aloud || heard != null;
         if (s == null || (!send && !read)) return;
+        s.tell(null, "다른 일을 시작함");
+        s.heard = heard;
+        s.aloud = aloud;
         s.question = plain(question);
         s.readNext = send && read;
         s.asked = false;
         s.before = new HashSet<>();
         s.answer = "";
         s.begin(send ? Store.SEND : READ, ai);
+    }
+
+    private void tell(String text, String problem) {
+        Heard h = heard;
+        heard = null;
+        if (h != null) h.done(text, problem);
     }
 
     static void attachAuto() {
@@ -142,6 +160,7 @@ public class DotCallService extends AccessibilityService {
     static void teach(String pkg) {
         DotCallService s = instance;
         if (s == null) return;
+        s.tell(null, "다른 일을 시작함");
         s.handler.removeCallbacks(s.tick);
         s.watching = pkg;
         s.startedAt = SystemClock.elapsedRealtime();
@@ -179,11 +198,16 @@ public class DotCallService extends AccessibilityService {
         boolean inside = root != null && ai.pkg.equals(String.valueOf(root.getPackageName()));
         // 사진은 올라가는 시간이 있어 조금 더 기다린다.
         if (elapsed >= (kind == READ ? 120_000 : kind == Store.SEND ? 30_000 : 18_000)) {
-            if (inside) failed();
+            if (kind == READ && !answer.isEmpty()) found(); // 아주 긴 답은 나온 데까지 읽는다.
+            else if (inside) failed();
+            else tell(null, "앱이 열리지 않음");
             return false;
         }
         if (root == null) return true;
-        if (!inside) return !entered; // 도중에 앱에서 나가면 취소한다.
+        if (!inside) { // 도중에 앱에서 나가면 취소한다.
+            if (entered) tell(kind != READ || answer.isEmpty() ? null : answer, "도중에 앱에서 나감");
+            return !entered;
+        }
         entered = true;
 
         List<Item> items = scan(root);
@@ -275,11 +299,17 @@ public class DotCallService extends AccessibilityService {
         boolean growing = false;
         for (Item i : items) if (i.described && STOP.contains(i.label)) growing = true;
         if (now - steadySince < (growing ? 12_000 : 2_500)) return true;
-        Log.i("GlassAI", "read " + answer.length());
-        new Store(this).note("readResult", answer.length() + "자 읽음");
-        Speaker.say(this, answer);
-        answer = "";
+        found();
         return false;
+    }
+
+    private void found() {
+        String text = answer;
+        answer = "";
+        Log.i("GlassAI", "read " + text.length());
+        new Store(this).note("readResult", text.length() + "자 찾음");
+        if (aloud) Speaker.say(this, text);
+        tell(text, null);
     }
 
     private boolean isQuestion(String text) {
@@ -348,12 +378,14 @@ public class DotCallService extends AccessibilityService {
     private void failed() {
         if (kind == READ) {
             new Store(this).note("readResult", "답을 찾지 못함");
-            Speaker.say(this, "답을 읽지 못했습니다. 폰을 확인하세요.");
+            if (aloud) Speaker.say(this, "답을 읽지 못했습니다. 폰을 확인하세요.");
+            tell(null, "화면에서 답을 찾지 못함");
             return;
         }
         String what = kind == Store.SEND ? "전송 버튼" : ai == Ai.DOT ? "통화 버튼" : "음성 버튼";
         Toast.makeText(this, what + "을 찾지 못했습니다. 직접 누른 뒤 글라스 AI 설정에서 버튼을 가르쳐 주세요.",
                 Toast.LENGTH_LONG).show();
+        tell(null, what + "을 찾지 못함");
     }
 
     // ---------- 화면 읽기 ----------

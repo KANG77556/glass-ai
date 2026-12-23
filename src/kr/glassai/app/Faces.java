@@ -99,7 +99,7 @@ final class Faces {
         return Math.max(0, Math.min(max, Math.round(v)));
     }
 
-    private static Bitmap load(Context c, Uri photo) throws IOException {
+    static Bitmap load(Context c, Uri photo) throws IOException {
         byte[] data = read(c.getContentResolver().openInputStream(photo));
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;

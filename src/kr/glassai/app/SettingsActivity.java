@@ -3,23 +3,17 @@ package kr.glassai.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.drawable.Icon;
-import android.media.AudioManager;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
-import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -32,7 +26,7 @@ import java.util.function.Consumer;
 public class SettingsActivity extends Activity {
     private static final int REQ_CAMERA = 1;
     /** 가르칠 버튼: {종류, AI} */
-    private static final Object[][] TEACH = {
+    static final Object[][] TEACH = {
             {Store.TALK, Ai.DOT, "닷 통화"},
             {Store.SEND, Ai.GPT, "ChatGPT 사진 전송"},
             {Store.TALK, Ai.CLAUDE, "Claude 음성"},
@@ -45,7 +39,7 @@ public class SettingsActivity extends Activity {
     private Ui ui;
     private Store store;
     private LinearLayout column;
-    private static final String[] READ = {"글라스만", "폰도", "꺼짐"};
+    static final String[] READ = {"글라스만", "폰도", "꺼짐"};
     private int teaching = -1;
     private Glasses.Shot shot;
 
@@ -102,15 +96,7 @@ public class SettingsActivity extends Activity {
     // ---------- 화면 ----------
 
     private void draw() {
-        column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(ui.dp(24), ui.dp(16), ui.dp(24), ui.dp(32));
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ui.text("설정", 28, Ui.INK, true), new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        top.addView(ui.button("닫기", 15, Ui.SOFT, Ui.INK, ui.dp(22), this::finish),
-                new LinearLayout.LayoutParams(ui.dp(68), ui.dp(48)));
-        column.addView(top, Ui.size(Ui.MATCH, Ui.WRAP, 0));
+        column = ui.page("설정");
 
         head("자동 누르기");
         row("자동 누르기 권한", "통화, 음성, 전송 버튼을 대신 누릅니다", DotCallService.isOn() ? "켜짐" : "꺼짐",
@@ -132,6 +118,12 @@ public class SettingsActivity extends Activity {
                     store.flag("showFaces", !store.flag("showFaces"));
                     draw();
                 });
+        row("답변 기록", "사진과 답을 이 폰 안에만 최근 " + History.MAX + "개까지 남깁니다", History.on(this) ? "켜짐" : "꺼짐",
+                this::toggleHistory);
+        row("말하기 마이크", "'말로' 물을 때 쓰는 마이크", store.flag("phoneMic") ? "폰" : "글라스", () -> {
+            store.flag("phoneMic", !store.flag("phoneMic"));
+            draw();
+        });
         row("자동 질문 시간", "'찍으면 자동 질문'이 저절로 꺼지는 시간", AutoAsk.minutes(this) + "분", this::chooseMinutes);
         row("질문 바꾸기", "수업이나 업무에 맞는 질문으로 고칩니다", "", this::pickQuestion);
         row("글라스 카메라 시험", "앱에서 바로 찍을 수 있는지 확인합니다", store.note("camera").isEmpty() ? "" :
@@ -145,38 +137,26 @@ public class SettingsActivity extends Activity {
         row(ready == null ? "지금 확인" : "새 버전 " + ready + " 설치",
                 !Updater.message.isEmpty() ? Updater.message
                         : ready != null && !store.note("updateNotes").isEmpty() ? store.note("updateNotes")
-                        : "지금 버전 " + version(), "", this::updateNow);
+                        : "지금 버전 " + Report.version(this), "", this::updateNow);
 
         head("문제 해결");
+        row("점검 도우미", "글라스 연결부터 답 읽기까지 차례로 시험합니다", "",
+                () -> startActivity(new Intent(this, CheckActivity.class)));
         row("앱 정보", "권한이 회색이면 ⋮에서 제한된 설정 허용", "", () -> open(new Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
         row("진단 결과 복사", "안 되는 부분을 알려 줄 때 붙여넣으세요", "", this::copyReport);
-        column.addView(ui.text("글라스 AI " + version(), 14, Ui.GRAY, false), Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(24)));
+        column.addView(ui.text("글라스 AI " + Report.version(this), 14, Ui.GRAY, false), Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(24)));
         ui.show(column);
     }
 
     private void head(String title) {
-        column.addView(ui.text(title, 15, Ui.BLUE, true), Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(28)));
+        ui.head(column, title);
     }
 
     private void row(String title, String about, String value, Runnable click) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
-        row.setMinimumHeight(ui.dp(64));
-        row.setBackground(ui.shape(Ui.SOFT, ui.dp(16)));
-        row.setOnClickListener(v -> click.run());
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.addView(ui.text(title, 17, Ui.INK, true));
-        words.addView(ui.text(about, 14, Ui.GRAY, false));
-        row.addView(words, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
-        if (!value.isEmpty()) {
-            boolean good = value.equals("켜짐") || value.equals("성공") || value.equals("글라스만") || value.equals("폰도");
-            row.addView(ui.text(value, 15, good ? Ui.BLUE : Ui.GRAY, true),
-                    new LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP));
-        }
-        column.addView(row, Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(8)));
+        boolean good = value.equals("켜짐") || value.equals("성공") || value.equals("글라스만") || value.equals("폰도")
+                || value.equals("글라스");
+        ui.row(column, title, about, value, good ? Ui.BLUE : Ui.GRAY, click);
     }
 
     // ---------- 자동 누르기 ----------
@@ -310,6 +290,17 @@ public class SettingsActivity extends Activity {
                 .setNegativeButton("닫기", null).show();
     }
 
+    private void toggleHistory() {
+        boolean on = History.on(this);
+        store.flag("noHistory", on);
+        draw();
+        if (!on || History.ids(this).isEmpty()) return;
+        new AlertDialog.Builder(this).setTitle("지금까지의 기록도 지울까요?")
+                .setMessage("앞으로는 기록하지 않습니다.")
+                .setPositiveButton("모두 지우기", (d, w) -> History.clear(this))
+                .setNegativeButton("남겨 두기", null).show();
+    }
+
     private void chooseMinutes() {
         int[] minutes = {30, 60, 120};
         new AlertDialog.Builder(this).setTitle("자동 질문 시간")
@@ -414,50 +405,7 @@ public class SettingsActivity extends Activity {
     // ---------- 진단 ----------
 
     private void copyReport() {
-        Glasses g = Glasses.find(this);
-        AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-        String sound = MainActivity.soundName(audio);
-        StringBuilder s = new StringBuilder("글라스 AI " + version() + "\n");
-        s.append(Build.MODEL).append(" / Android ").append(Build.VERSION.RELEASE).append('\n');
-        s.append("소리: ").append(sound == null ? "연결 안 됨" : sound).append('\n');
-        s.append("글라스 장치: ").append(g == null ? "없음" : g.hasCamera ? "있음, 카메라 지원" : "있음, 카메라 미지원").append('\n');
-        s.append("카메라 권한: 폰 ").append(yes(checkSelfPermission(Manifest.permission.CAMERA)
-                == PackageManager.PERMISSION_GRANTED)).append(", 글라스 ").append(yes(g != null && g.allowed())).append('\n');
-        s.append("직접 촬영: ").append(store.note("camera").isEmpty() ? "시험 안 함" : store.note("camera")).append('\n');
-        s.append("사진 권한: ").append(yes(checkSelfPermission(MainActivity.photoPermission())
-                == PackageManager.PERMISSION_GRANTED)).append(", 글라스 사진: ")
-                .append(MainActivity.newestPhoto(this) != null ? "찾음" : "없음").append('\n');
-        for (Ai a : Ai.values()) {
-            s.append(a.title).append(": ").append(a.installed(this) ? "설치됨" : "없음").append('\n');
-        }
-        s.append("읽어 주기: ").append(READ[(int) store.number("read", Speaker.GLASSES)]).append(", 결과: ")
-                .append(store.note("readResult").isEmpty() ? "없음" : store.note("readResult"))
-                .append(", 얼굴 가리기: ").append(yes(!store.flag("showFaces"))).append('\n');
-        s.append("자동 업데이트: ").append(yes(Updater.enabled(this))).append(", 설치 허용: ")
-                .append(yes(Updater.allowed(this))).append('\n');
-        s.append("자동 누르기: ").append(yes(DotCallService.isOn()))
-                .append(", 자동 전송: ").append(yes(store.flag("autoSend"))).append('\n');
-        for (Object[] t : TEACH) {
-            String learned = store.learned((Integer) t[0], (Ai) t[1]);
-            if (!learned.isEmpty()) s.append("배움 ").append(t[2]).append(": ").append(learned).append('\n');
-        }
-        boolean labels = !DotCallService.lastLabels.isEmpty();
-        if (labels) s.append("화면의 버튼 이름: ").append(DotCallService.lastLabels).append('\n');
-        ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
-                .setPrimaryClip(ClipData.newPlainText("진단 결과", s.toString()));
-        toast(labels ? "복사했습니다. AI 앱 화면의 짧은 글자가 들어 있으니 확인하고 붙여넣으세요." : "진단 결과를 복사했습니다.");
-    }
-
-    private static String yes(boolean b) {
-        return b ? "켜짐" : "꺼짐";
-    }
-
-    private String version() {
-        try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (PackageManager.NameNotFoundException e) {
-            return "?";
-        }
+        toast(Report.copy(this) ? "복사했습니다. AI 앱 화면의 짧은 글자가 들어 있으니 확인하고 붙여넣으세요." : "진단 결과를 복사했습니다.");
     }
 
     private void open(Intent i) {

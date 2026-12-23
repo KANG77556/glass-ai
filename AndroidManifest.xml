@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="kr.glassai.app"
-    android:versionCode="7"
-    android:versionName="0.5.0">
+    android:versionCode="8"
+    android:versionName="0.6.0">
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- '말로' 물을 때만 쓴다. 두 번째는 글라스 마이크로 바꾸는 데 필요하다 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- 자동 질문을 켜 둔 동안 화면이 꺼지지 않게 한다 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 업데이트 확인과 설치에만 쓴다 -->
@@ -17,12 +20,16 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <queries>
         <package android:name="com.openai.chatgpt" />
         <package android:name="com.anthropic.claude" />
         <package android:name="com.google.android.apps.bard" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
     <application
@@ -52,6 +59,24 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|uiMode"
             android:exported="false"
             android:label="@string/settings" />
+        <activity
+            android:name=".HistoryActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="@string/history" />
+        <activity
+            android:name=".CheckActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="@string/check" />
+        <!-- 찍은 뒤 말로 묻는 창. 다른 앱 위에 잠깐 뜬다 -->
+        <activity
+            android:name=".ListenActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="kr.glassai.app.listen"
+            android:theme="@style/Listen" />
         <!-- 글라스에서 음성으로 여는 화면(시험 기능) -->
         <activity
             android:name=".GlassActivity"

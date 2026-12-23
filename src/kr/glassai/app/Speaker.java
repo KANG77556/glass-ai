@@ -1,8 +1,12 @@
 package kr.glassai.app;
 
 import android.content.Context;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
 
 import java.util.Locale;
@@ -14,9 +18,13 @@ final class Speaker {
     static final int PHONE_TOO = 1;
     static final int OFF = 2;
 
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static TextToSpeech tts;
     private static boolean ready;
     private static String waiting;
+    private static boolean call;
+    private static Runnable after;
+    private static int number;
 
     private Speaker() {
     }
@@ -29,7 +37,13 @@ final class Speaker {
     }
 
     static void say(Context c, String text) {
-        if (!allowed(c)) return;
+        if (allowed(c)) play(c, text, false, null);
+    }
+
+    /** 설정과 관계없이 읽는다. onCall이면 통화 소리로 내보내고, 다 읽으면 then을 부른다. */
+    static void play(Context c, String text, boolean onCall, Runnable then) {
+        call = onCall;
+        after = then;
         if (tts != null && ready) {
             speak(text);
             return;
@@ -40,9 +54,26 @@ final class Speaker {
             if (status != TextToSpeech.SUCCESS || tts == null) {
                 Log.w("GlassAI", "tts " + status);
                 tts = null;
+                waiting = null;
+                finished(number);
                 return;
             }
             tts.setLanguage(Locale.KOREAN);
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String id) {
+                }
+
+                @Override
+                public void onDone(String id) {
+                    MAIN.post(() -> finished(Integer.parseInt(id)));
+                }
+
+                @Override
+                public void onError(String id) {
+                    MAIN.post(() -> finished(Integer.parseInt(id)));
+                }
+            });
             ready = true;
             if (waiting != null) speak(waiting);
         });
@@ -50,12 +81,25 @@ final class Speaker {
 
     private static void speak(String text) {
         waiting = null;
+        tts.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(call ? AudioAttributes.USAGE_VOICE_COMMUNICATION : AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
         int max = TextToSpeech.getMaxSpeechInputLength() - 1;
-        tts.speak(text.length() > max ? text.substring(0, max) : text, TextToSpeech.QUEUE_FLUSH, null, "answer");
+        tts.speak(text.length() > max ? text.substring(0, max) : text, TextToSpeech.QUEUE_FLUSH, null,
+                String.valueOf(++number));
+    }
+
+    /** 마지막에 읽기 시작한 말이 끝났을 때만 다음 일을 한다. */
+    private static void finished(int id) {
+        Runnable next = after;
+        if (id != number || next == null) return;
+        after = null;
+        next.run();
     }
 
     static void stop() {
         waiting = null;
+        after = null;
         if (tts != null && ready) tts.stop();
     }
 

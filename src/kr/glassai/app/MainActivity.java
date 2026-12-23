@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private static final int REQ_CAMERA = 3;
     private static final int REQ_GLASSES = 4;
     private static final int REQ_AUTO = 5;
+    private static final int REQ_MIC = 6;
     private static final long RECENT_SECONDS = 60;
     private static final int MAX_PHOTOS = 10;
     /** 이 화면에서 사진을 기다리는 중. 자동 질문과 겹쳐 두 번 보내지 않게 한다. */
@@ -392,7 +393,7 @@ public class MainActivity extends Activity {
 
     private void send(List<Uri> photos) {
         boolean auto = store.flag("autoSend") && DotCallService.isOn();
-        Asker.send(this, ai, photos, auto, (problem, hidden) -> {
+        Asker.start(this, ai, photos, auto, false, (problem, hidden) -> {
             if (problem != null) {
                 toast(problem + ".");
                 return;
@@ -530,9 +531,28 @@ public class MainActivity extends Activity {
         toast("이제 글라스로 찍으면 " + ai.appName() + "에 묻습니다.");
     }
 
+    private void chooseQuestion(int i) {
+        store.question(i);
+        draw();
+        if (i != Store.VOICE) return;
+        if (granted(Manifest.permission.RECORD_AUDIO)) toast("사진을 찍은 뒤 궁금한 것을 말하세요.");
+        else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == REQ_MIC) {
+            if (results.length == 0) return;
+            if (granted(Manifest.permission.RECORD_AUDIO)) {
+                toast("사진을 찍은 뒤 궁금한 것을 말하세요.");
+            } else {
+                store.question(0);
+                draw();
+                toast("말로 물으려면 마이크 권한이 필요합니다. 앱 정보의 권한에서 켤 수 있습니다.");
+            }
+            return;
+        }
         if (code == REQ_AUTO) {
             if (granted(photoPermission())) toggleAuto();
             else toast("사진 권한을 '모두 허용'해야 자동 질문을 쓸 수 있습니다.");
@@ -589,9 +609,9 @@ public class MainActivity extends Activity {
                     () -> choose.accept(index));
             b.setSelected(on);
             b.setSingleLine(true);
-            // 글자 크기를 크게 쓰는 폰에서도 네 칸 안에 들어가게 한다.
+            // 글자 크기를 크게 쓰는 폰에서도 칸 안에 들어가게 한다.
             b.setTextSize(TypedValue.COMPLEX_UNIT_DIP,
-                    14 * Math.min(1.1f, getResources().getConfiguration().fontScale));
+                    (names.length > 4 ? 13 : 14) * Math.min(1.1f, getResources().getConfiguration().fontScale));
             b.setPadding(0, 0, 0, 0);
             row.addView(b, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
         }
@@ -614,6 +634,10 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         status = ui.text("", 16, Ui.INK, false);
         top.addView(status, new LinearLayout.LayoutParams(0, Ui.WRAP, 1));
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ui.dp(68), ui.dp(48));
+        gap.rightMargin = ui.dp(8);
+        top.addView(ui.button("기록", 15, Ui.SOFT, Ui.INK, ui.dp(22),
+                () -> startActivity(new Intent(this, HistoryActivity.class))), gap);
         top.addView(ui.button("설정", 15, Ui.SOFT, Ui.INK, ui.dp(22),
                 () -> startActivity(new Intent(this, SettingsActivity.class))),
                 new LinearLayout.LayoutParams(ui.dp(68), ui.dp(48)));
@@ -647,14 +671,12 @@ public class MainActivity extends Activity {
 
         column.addView(new View(this), new LinearLayout.LayoutParams(1, ui.dp(20), 1));
 
-        String[] asks = new String[Store.QUESTION_COUNT];
-        for (int i = 0; i < asks.length; i++) asks[i] = store.questionName(i);
-        column.addView(choices(asks, store.question(), Ui.INK, i -> {
-            store.question(i);
-            draw();
-        }), Ui.size(Ui.MATCH, Ui.WRAP, 0));
+        String[] asks = new String[Store.QUESTION_COUNT + 1];
+        for (int i = 0; i < Store.QUESTION_COUNT; i++) asks[i] = store.questionName(i);
+        asks[Store.VOICE] = "말로";
+        column.addView(choices(asks, store.question(), Ui.INK, this::chooseQuestion), Ui.size(Ui.MATCH, Ui.WRAP, 0));
         LinearLayout photo = new LinearLayout(this);
-        photo.addView(ui.button("글라스 사진으로 묻기", 18, Ui.INK, Color.WHITE, ui.dp(20), this::askPhoto),
+        photo.addView(ui.button(store.question() == Store.VOICE ? "찍고 말로 묻기" : "글라스 사진으로 묻기", 18, Ui.INK, Color.WHITE, ui.dp(20), this::askPhoto),
                 new LinearLayout.LayoutParams(0, ui.dp(64), 1));
         LinearLayout.LayoutParams side = new LinearLayout.LayoutParams(ui.dp(88), ui.dp(64));
         side.leftMargin = ui.dp(8);

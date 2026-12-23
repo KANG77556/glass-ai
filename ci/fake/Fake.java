@@ -3,6 +3,9 @@ package ci;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.Settings;
+import android.speech.RecognitionService;
+import android.speech.SpeechRecognizer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.util.Log;
@@ -22,6 +25,32 @@ import java.util.List;
 public class Fake extends Activity {
     static final String ANSWER = "이것은 시험용 답변입니다. 사진을 잘 받았습니다. 세 번째 문장입니다.";
     private final Handler h = new Handler();
+
+    /** 말한 셈 치고 fake_speech에 적어 둔 글자를 돌려주는 음성 인식. 비어 있으면 못 들은 것으로 한다. */
+    public static class Ears extends RecognitionService {
+        private final Handler h = new Handler();
+
+        @Override protected void onStartListening(Intent i, Callback to) {
+            String said = Settings.Global.getString(getContentResolver(), "fake_speech");
+            Log.i("FAKE", "listen " + i.getStringExtra("android.speech.extra.LANGUAGE"));
+            run(() -> to.readyForSpeech(new Bundle()), 200);
+            if (said == null || said.equals("none")) { run(() -> to.error(SpeechRecognizer.ERROR_NO_MATCH), 3000); return; }
+            run(() -> to.partialResults(words(said.substring(0, 1))), 1500);
+            run(() -> to.results(words(said)), 5000);
+        }
+
+        private static Bundle words(String s) {
+            Bundle b = new Bundle();
+            b.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, new ArrayList<>(Collections.singletonList(s)));
+            return b;
+        }
+
+        private interface Step { void go() throws Exception; }
+        private void run(Step s, long after) { h.postDelayed(() -> { try { s.go(); } catch (Exception e) { Log.i("FAKE", "ears " + e); } }, after); }
+        @Override protected void onCancel(Callback to) { h.removeCallbacksAndMessages(null); }
+        @Override protected void onStopListening(Callback to) { }
+    }
+
     private LinearLayout v;
 
     @Override protected void onCreate(Bundle b) { super.onCreate(b); show(getIntent()); }
@@ -71,7 +100,11 @@ public class Fake extends Activity {
             // 중간에 3초 넘게 멈췄다가 이어 쓴다. 이때 다 쓴 것으로 착각하면 안 된다.
             h.postDelayed(() -> a.setText(ANSWER.substring(0, 14)), 4000);
             h.postDelayed(() -> a.setText(ANSWER.substring(0, 28)), 8000);
-            h.postDelayed(() -> { a.setText(ANSWER); v.removeView(stop); }, 9000);
+            h.postDelayed(() -> {
+                String other = Settings.Global.getString(getContentResolver(), "fake_answer");
+                a.setText(other == null || other.equals("none") ? ANSWER : other);
+                v.removeView(stop);
+            }, 9000);
         });
     }
 

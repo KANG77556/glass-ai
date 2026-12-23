@@ -1,4 +1,4 @@
-versionCode=7
-versionName=0.5.0
-notes=답변 읽어 주기, 찍으면 자동 질문, 얼굴 가리기, 여러 장 묻기
-sha256=916fbd2d714f55a9a6da2acd28f5330744f308b86087969f48a89b6bc418505a
+versionCode=8
+versionName=0.6.0
+notes=말로 질문하기, 답변 기록, 점검 도우미
+sha256=a50875a6e7daf6549d10b598ec77cdc27918f04c173884e15bb1841fcd0eadf1

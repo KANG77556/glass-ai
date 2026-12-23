@@ -42,7 +42,7 @@ def tap(text, exact=False, scroll=0):
                 sh('input', 'tap', str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); time.sleep(1.5); return True
         if k < scroll: sh('input', 'swipe', '500', '1500', '500', '800', '300'); time.sleep(.8)
     log('못 찾음:', text); return False
-def fake(): return re.findall(r'FAKE\s*:\s*(.*)', sh('logcat', '-d', '-s', 'FAKE:I'))
+def fake(): return [x.strip() for x in re.findall(r'FAKE\s*:\s*(.*)', sh('logcat', '-d', '-s', 'FAKE:I'))]
 def clear(): sh('logcat', '-c')
 def wait(want, sec):
     for _ in range(sec):
@@ -138,6 +138,41 @@ def hands_free():
     home(); clear(); arrive('i'); got = wait('sent', 40); check('두 번째 사진도 한 번만', got.count('sent') == 1, got); wait_read(40); time.sleep(8); check('같은 사진 반복 없음', fake().count('sent') == 1, fake())
     app(); tap('자동 질문 중'); check('자동 질문 끄기', has('찍으면 자동 질문 켜기')); home(); clear(); arrive('j'); time.sleep(8); check('끄면 보내지 않음', not fake(), fake())
 step('자동 질문', hands_free)
+def speech(s): sh('settings', 'put', 'global', 'fake_speech', f"'{s}'")
+def voice():
+    sh('pm', 'grant', 'com.openai.chatgpt', 'android.permission.RECORD_AUDIO'); sh('settings', 'put', 'secure', 'voice_recognition_service', "'com.openai.chatgpt/ci.Fake$Ears'")
+    app(); tap('말로', True); shot('52_mic_permission')
+    for t in ('While using the app', '앱 사용 중에만 허용'):
+        if has(t): tap(t); break
+    check('말로 묻기 고름', has('찍고 말로 묻기')); shot('52_voice_main')
+    speech('이거 얼마야'); clear(); tap('찍고 말로 묻기'); time.sleep(1); arrive('k'); time.sleep(5); shot('53_listening'); screen(*OPEN); shot('53_listening_open'); got = wait('sent', 40); check('말한 질문을 사진과 전달', any('text 이거 얼마야' in g for g in got) and 'listen ko-KR' in got, got); screen(*FOLDED); wait_read(40)
+    speech('none'); clear(); app(); tap('찍고 말로 묻기'); time.sleep(1); arrive('l'); time.sleep(16); shot('54_missed'); check('못 들으면 보내지 않고 기다림', has('말을 알아듣지 못함') and not any(g.startswith('photo') for g in fake()), fake())
+    speech('이 꽃 이름이 뭐야'); tap('다시 말하기'); got = wait('sent', 40); check('다시 말하기', any('text 이 꽃 이름이 뭐야' in g for g in got), got); wait_read(40)
+    app(); tap('찍으면 자동 질문 켜기'); time.sleep(1); home(); time.sleep(4)
+    speech('이거 영어로 뭐라고 해'); clear(); arrive('m'); got = wait('sent', 50); check('홈 화면에서 찍고 말로 질문', any('text 이거 영어로 뭐라고 해' in g for g in got) and got.count('sent') == 1, got); wait_read(40); time.sleep(12)
+    home(); speech('none'); clear(); arrive('n'); got = wait('sent', 50); check('자동 질문에서 말이 없으면 기본 질문', any('무엇인지' in g for g in got), got); wait_read(40); time.sleep(12)
+    home(); speech('취소'); clear(); arrive('o'); time.sleep(25); check('취소라고 말하면 안 보냄', not any(g.startswith('photo') for g in fake()) and 'listen ko-KR' in fake(), fake())
+    app(); tap('자동 질문 중'); tap('이게 뭐야?', True); check('정해 둔 질문으로 되돌림', has('글라스 사진으로 묻기'))
+step('말로 묻기', voice)
+def history():
+    app(); tap('기록', True); shot('55_history'); check('기록 목록', has('이거 영어로 뭐라고 해')); tap('이거 영어로 뭐라고 해'); shot('56_answer'); check('기록에 답 전체', has('세 번째 문장입니다') and has('소리로 듣기')); clear(); tap('소리로 듣기', True)
+    tap('이 기록 지우기', scroll=1); tap('지우기', True); time.sleep(1); check('하나 지우기', not has('이거 영어로 뭐라고 해') and has('이 꽃 이름이 뭐야'))
+    screen(*OPEN); shot('57_history_open'); screen(*FOLDED); tap('모두 지우기', scroll=6); tap('지우기', True); time.sleep(1); check('모두 지우기', has('여기에 모입니다')); shot('58_history_empty'); tap('닫기', True)
+    tap('설정', True); tap('답변 기록', scroll=4); check('기록 끄기', has('꺼짐')); sh('input', 'keyevent', '4'); time.sleep(1); clear(); tap('글라스 사진으로 묻기'); time.sleep(1); arrive('p'); wait('sent', 25); wait_read(40)
+    app(); tap('기록', True); check('끄면 남기지 않음', has('기록이 꺼져 있습니다')); tap('닫기', True); tap('설정', True); tap('답변 기록', scroll=4); sh('input', 'keyevent', '4')
+step('기록', history)
+def code(sec):
+    for _ in range(sec):
+        c = re.findall(r'GlassAI\s*:\s*check (\d+)', sh('logcat', '-d', '-s', 'GlassAI:I'))
+        if c: return c[-1]
+        time.sleep(1)
+    return 'none'
+def helper():
+    speech('점검 말하기'); clear(); app(); tap('설정', True); tap('점검 도우미', scroll=6); shot('62_check'); check('점검 화면', has('차례로 점검하기') and has('고치기')); tap('차례로 점검하기'); shot('63_check_start'); tap('시작', True); time.sleep(2); shot('64_check_sound'); tap('글라스', True)
+    time.sleep(5); shot('65_check_mic'); time.sleep(12); shot('66_check_photo'); arrive('q'); n = code(20); sh('settings', 'put', 'global', 'fake_answer', f"'숫자는 {n}입니다.'"); wait_read(45); time.sleep(6); shot('67_check_done')
+    s = ' '.join(t for t, b in nodes()); check('점검 네 가지 통과', all(x in s for x in ('글라스에서 들림', '알아들음', '사진이 폰에 도착함', '그림을 보내고 답을 읽음')), n)
+    clear(); tap('ChatGPT 사진 질문', scroll=2); wait_read(45); time.sleep(5); shot('68_check_wrong'); check('다른 숫자면 안 됨', has('숫자가 다름')); sh('settings', 'put', 'global', 'fake_answer', 'none')
+step('점검 도우미', helper)
 def quick():
     home(); clear(); sh('am', 'start', '-a', PKG + '.TALK', '--es', 'ai', 'GPT', '-n', PKG + '/.MainActivity'); check('바로가기', 'voice' in wait('voice', 8), fake())
     home(); clear(); sh('cmd', 'role', 'add-role-holder', '--user', '0', 'android.app.role.ASSISTANT', PKG); check('어시스턴트 지정', PKG in sh('cmd', 'role', 'get-role-holders', 'android.app.role.ASSISTANT'))
@@ -145,7 +180,7 @@ def quick():
     home(); clear(); sh('cmd', 'statusbar', 'add-tile', PKG + '/.QuickTile'); time.sleep(2); sh('cmd', 'statusbar', 'expand-settings'); time.sleep(2); shot('51_tile'); sh('cmd', 'statusbar', 'click-tile', PKG + '/.QuickTile'); check('빠른 설정', 'voice' in wait('voice', 10), fake()); sh('cmd', 'statusbar', 'collapse')
 step('빠른 실행', quick)
 def report_copy():
-    app(); tap('설정', True); tap('글라스 카메라 시험', scroll=3); shot('60_camera'); check('누른 뒤에도 보던 자리 유지', has('글라스 카메라 시험')); tap('진단 결과 복사', scroll=3); shot('61_report'); sh('input', 'keyevent', '4')
+    app(); tap('설정', True); tap('글라스 카메라 시험', scroll=5); shot('60_camera'); check('누른 뒤에도 보던 자리 유지', has('글라스 카메라 시험')); tap('진단 결과 복사', scroll=6); shot('61_report'); sh('input', 'keyevent', '4')
 step('진단', report_copy)
 def monkey():
     sh('monkey', '-p', PKG, '--pct-syskeys', '0', '-s', '7', '--throttle', '60', '1500', t=300); home(); c = crashes(); check('무작위 1500회 치명적 오류 없음', not c, c[:6])

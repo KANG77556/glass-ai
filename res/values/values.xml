@@ -2,8 +2,10 @@
 <resources>
     <string name="app_name">글라스 AI</string>
     <string name="settings">설정</string>
+    <string name="history">기록</string>
+    <string name="check">점검</string>
     <string name="service_name">글라스 AI 자동 통화</string>
-    <string name="service_text">말하기, 사진 묻기, 버튼 가르치기를 직접 눌렀거나 자동 질문을 켜 둔 동안에만 ChatGPT, Claude, Gemini 화면에서 버튼을 대신 누르고 답변을 소리로 읽어 줍니다. 다른 앱은 읽지 않고, 화면 내용을 저장하거나 외부로 보내지 않습니다.</string>
+    <string name="service_text">말하기, 사진 묻기, 점검, 버튼 가르치기를 직접 눌렀거나 자동 질문을 켜 둔 동안에만 ChatGPT, Claude, Gemini 화면에서 버튼을 대신 누르고 답변을 소리로 읽어 줍니다. 답변은 기록을 켜 둔 동안 이 폰 안에만 남깁니다. 다른 앱은 읽지 않고, 화면 내용을 외부로 보내지 않습니다.</string>
     <string name="s_dot">닷과 통화</string>
     <string name="s_gpt">ChatGPT와 말하기</string>
     <string name="s_ask">글라스 사진으로 묻기</string>
@@ -13,5 +15,8 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowBackground">@android:color/white</item>
+    </style>
+    <style name="Listen" parent="@android:style/Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:colorAccent">#0057D9</item>
     </style>
 </resources>
