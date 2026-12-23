@@ -146,9 +146,7 @@ public class CheckActivity extends Activity {
                 () -> permit(Manifest.permission.RECORD_AUDIO, 0));
 
         ui.head(column, "해 보기");
-        for (String key : keys()) {
-            Ai ai = aiOf(key);
-            if (ai != null && !ai.installed(this)) continue;
+        for (String key : planned()) {
             String[] r = store.note("check_" + key).split("\\|", 2);
             boolean done = r.length == 2;
             boolean now = key.equals(running);
@@ -159,10 +157,7 @@ public class CheckActivity extends Activity {
                         run(key);
                     });
         }
-        column.addView(ui.button("결과 복사", 16, Ui.SOFT, Ui.INK, ui.dp(16), () -> {
-            Report.copy(this);
-            toast("복사했습니다. 안 되는 부분을 알려 줄 때 붙여넣으세요.");
-        }), Ui.size(Ui.MATCH, ui.dp(56), ui.dp(24)));
+        column.addView(ui.button("결과 복사", 16, Ui.SOFT, Ui.INK, ui.dp(16), this::copy), Ui.size(Ui.MATCH, ui.dp(56), ui.dp(24)));
         ui.show(column);
     }
 
@@ -185,7 +180,8 @@ public class CheckActivity extends Activity {
                         + "각 앱의 대화 목록에 점검용 대화가 남습니다.")
                 .setPositiveButton("시작", (d, w) -> {
                     queue.clear();
-                    for (String key : keys()) if (aiOf(key) == null || aiOf(key).installed(this)) queue.add(key);
+                    for (String key : keys()) store.note("check_" + key, "");
+                    queue.addAll(planned());
                     all = true;
                     next();
                 })
@@ -203,10 +199,38 @@ public class CheckActivity extends Activity {
             return;
         }
         all = false;
-        int bad = 0;
-        for (String key : keys()) if (store.note("check_" + key).startsWith(BAD)) bad++;
         store.note("checkTime", DateFormat.getDateTimeInstance().format(new Date()));
-        toast(bad == 0 ? "점검을 마쳤습니다. 모두 통과했습니다." : "점검을 마쳤습니다. " + bad + "가지가 안 됩니다.");
+        summary();
+    }
+
+    /** 결과 줄이 화면 아래에 있어도 바로 보이게 한 창에 모은다. */
+    private void summary() {
+        int good = 0, bad = 0;
+        StringBuilder s = new StringBuilder();
+        for (String key : planned()) {
+            String[] r = store.note("check_" + key).split("\\|", 2);
+            boolean ok = GOOD.equals(r[0]);
+            if (ok) good++;
+            else if (r.length == 2) bad++;
+            if (s.length() > 0) s.append('\n');
+            s.append(title(key)).append(": ").append(r.length < 2 ? "건너뜀" : ok ? GOOD : BAD + ". " + r[1]);
+        }
+        box = new AlertDialog.Builder(this)
+                .setTitle(bad > 0 ? bad + "가지가 안 됩니다" : good == planned().size() ? "모두 통과했습니다" : "점검을 마쳤습니다")
+                .setMessage(s)
+                .setPositiveButton("결과 복사", (d, w) -> copy())
+                .setNegativeButton("닫기", null).show();
+    }
+
+    private List<String> planned() {
+        List<String> out = keys();
+        out.removeIf(key -> aiOf(key) != null && !aiOf(key).installed(this));
+        return out;
+    }
+
+    private void copy() {
+        Report.copy(this);
+        toast("복사했습니다. 안 되는 부분을 알려 줄 때 붙여넣으세요.");
     }
 
     private void run(String key) {

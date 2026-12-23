@@ -1,4 +1,4 @@
 versionCode=8
 versionName=0.6.0
 notes=말로 질문하기, 답변 기록, 점검 도우미
-sha256=a50875a6e7daf6549d10b598ec77cdc27918f04c173884e15bb1841fcd0eadf1
+sha256=96b788a164cea7feecd93e3079a15f19d93883691cfea69fb74cabdcea9f0793

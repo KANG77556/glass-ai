@@ -36,7 +36,7 @@ public class Fake extends Activity {
             run(() -> to.readyForSpeech(new Bundle()), 200);
             if (said == null || said.equals("none")) { run(() -> to.error(SpeechRecognizer.ERROR_NO_MATCH), 3000); return; }
             run(() -> to.partialResults(words(said.substring(0, 1))), 1500);
-            run(() -> to.results(words(said)), 5000);
+            run(() -> to.results(words(said)), 9000);
         }
 
         private static Bundle words(String s) {
