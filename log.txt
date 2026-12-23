@@ -1,0 +1,4 @@
+--------- beginning of main
+12-23 03:37:49.878  1065  1065 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-23 03:37:56.989 16005 16249 W GlassAI : update
+12-23 03:38:02.451 16065 16065 I AndroidRuntime: VM exiting with result code 0.
