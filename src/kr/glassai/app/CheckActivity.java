@@ -34,12 +34,14 @@ import java.util.Random;
 public class CheckActivity extends Activity {
     private static final String SOUND = "sound";
     private static final String MIC = "mic";
+    private static final String SHOOT = "shoot";
     private static final String PHOTO = "photo";
     private static final String ASK = "ask_";
     private static final Ai[] ASKED = {Ai.GPT, Ai.CLAUDE, Ai.GEMINI};
     private static final String GOOD = "통과";
     private static final String BAD = "안 됨";
     private static final int REQ_MIC = 1;
+    private static final int REQ_CAMERA = 2;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable next = this::next;
@@ -52,6 +54,7 @@ public class CheckActivity extends Activity {
     private AlertDialog box;
     private PhotoWatch watch;
     private Ear ear;
+    private Glasses.Shot shot;
 
     /** 진단 결과에 붙일 점검 기록. */
     static String results(Store store) {
@@ -69,7 +72,7 @@ public class CheckActivity extends Activity {
 
     private static List<String> keys() {
         List<String> out = new ArrayList<>();
-        Collections.addAll(out, SOUND, MIC, PHOTO);
+        Collections.addAll(out, SOUND, MIC, SHOOT, PHOTO);
         for (Ai a : ASKED) out.add(ASK + a.name());
         return out;
     }
@@ -81,7 +84,7 @@ public class CheckActivity extends Activity {
     private static String title(String key) {
         Ai ai = aiOf(key);
         return ai != null ? ai.title + " 사진 질문" : SOUND.equals(key) ? "글라스 소리 듣기"
-                : MIC.equals(key) ? "말 알아듣기" : "글라스 사진 받기";
+                : MIC.equals(key) ? "말 알아듣기" : SHOOT.equals(key) ? "자동 촬영" : "글라스 사진 받기";
     }
 
     @Override
@@ -164,7 +167,8 @@ public class CheckActivity extends Activity {
     private static String about(String key) {
         Ai ai = aiOf(key);
         return ai != null ? "숫자 그림을 보내고 답을 읽을 수 있는지 봅니다" : SOUND.equals(key) ? "글라스에서 소리가 나는지 듣습니다"
-                : MIC.equals(key) ? "말한 것을 글자로 바꿔 봅니다" : "글라스 버튼으로 한 장 찍어 봅니다";
+                : MIC.equals(key) ? "말한 것을 글자로 바꿔 봅니다"
+                : SHOOT.equals(key) ? "앱이 글라스로 바로 찍어 봅니다" : "글라스 버튼으로 한 장 찍어 봅니다";
     }
 
     private void state(LinearLayout column, String title, String about, boolean good, Runnable fix) {
@@ -240,6 +244,7 @@ public class CheckActivity extends Activity {
         if (ai != null) ask(ai);
         else if (SOUND.equals(key)) sound();
         else if (MIC.equals(key)) mic();
+        else if (SHOOT.equals(key)) shoot();
         else photo();
     }
 
@@ -264,6 +269,8 @@ public class CheckActivity extends Activity {
         watch = null;
         if (ear != null) ear.stop();
         ear = null;
+        if (shot != null) shot.cancel();
+        shot = null;
         if (box != null && box.isShowing()) box.dismiss();
         box = null;
     }
@@ -306,6 +313,29 @@ public class CheckActivity extends Activity {
             }
         });
         ear.start("아무 말이나 해 보세요.");
+    }
+
+    private void shoot() {
+        Glasses g = Glasses.find(this);
+        if (g == null || !g.hasCamera) {
+            done(false, (g == null ? "앱이 글라스를 찾지 못함" : "글라스가 앱에 카메라를 열어 주지 않음")
+                    + ". 글라스 버튼으로 찍으면 됩니다");
+            return;
+        }
+        if (!granted(Manifest.permission.CAMERA)) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+            return;
+        }
+        if (!g.allowed()) {
+            if (!g.requestPermission(this, REQ_CAMERA)) done(false, "글라스 카메라 권한을 받을 수 없음");
+            return;
+        }
+        box = dialog("글라스로 찍는 중", "보고 있는 방향 그대로 잠시 멈춰 주세요. AI로 보내지는 않습니다.").show();
+        shot = g.shoot(handler, (photo, reason) -> {
+            shot = null;
+            store.note("camera", photo != null ? "촬영 성공" : reason);
+            done(photo != null, photo != null ? "앱이 바로 찍음" : reason);
+        });
     }
 
     private void photo() {
@@ -395,6 +425,9 @@ public class CheckActivity extends Activity {
         if (code == REQ_MIC && MIC.equals(running)) {
             if (yes) mic();
             else done(false, "마이크 권한이 없음");
+        } else if (code == REQ_CAMERA && SHOOT.equals(running)) {
+            if (yes) shoot();
+            else done(false, "카메라 권한이 없음");
         } else if (!yes && results.length > 0) {
             // 두 번 거절하면 창이 뜨지 않으므로 앱 정보로 보낸다.
             toast("권한에서 허용으로 바꿔 주세요.");

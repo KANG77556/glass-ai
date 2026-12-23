@@ -111,6 +111,8 @@ public class SettingsActivity extends Activity {
         row("빠른 설정에 추가", "화면을 내려 한 번에 말하기", "", this::addTile);
 
         head("사진");
+        row("자동 촬영", "사진으로 묻기를 누르면 글라스가 바로 찍습니다. 눌러서 시험하세요", store.note("camera").isEmpty()
+                ? "시험 전" : "촬영 성공".equals(store.note("camera")) ? "성공" : "안 됨", this::testCamera);
         row("답변 읽어 주기", "사진 질문의 답을 소리로 들려줍니다", !DotCallService.isOn() ? "권한 필요"
                 : READ[(int) store.number("read", Speaker.GLASSES)], this::chooseRead);
         row("얼굴 가리기", "보내기 전에 폰 안에서 가립니다. 옆모습은 놓칠 수 있습니다",
@@ -126,8 +128,6 @@ public class SettingsActivity extends Activity {
         });
         row("자동 질문 시간", "'찍으면 자동 질문'이 저절로 꺼지는 시간", AutoAsk.minutes(this) + "분", this::chooseMinutes);
         row("질문 바꾸기", "수업이나 업무에 맞는 질문으로 고칩니다", "", this::pickQuestion);
-        row("글라스 카메라 시험", "앱에서 바로 찍을 수 있는지 확인합니다", store.note("camera").isEmpty() ? "" :
-                "촬영 성공".equals(store.note("camera")) ? "성공" : "안 됨", this::testCamera);
 
         head("업데이트");
         boolean auto = Updater.enabled(this);

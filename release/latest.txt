@@ -1,4 +1,4 @@
-versionCode=8
-versionName=0.6.0
-notes=말로 질문하기, 답변 기록, 점검 도우미
-sha256=96b788a164cea7feecd93e3079a15f19d93883691cfea69fb74cabdcea9f0793
+versionCode=9
+versionName=0.7.0
+notes=버튼 한 번으로 촬영부터 전송까지 자동
+sha256=e0339a8488b8ebd7af8812d7e72a37b0c98d2c33a89ff7af13b1a9a279b19c14

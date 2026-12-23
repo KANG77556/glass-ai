@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private AlertDialog waiting;
     private PhotoWatch watch;
     private Glasses.Shot shot;
+    private boolean shotTried;
     private List<Uri> pages;
     private long pagesFrom;
     private long pagesLast;
@@ -98,6 +99,7 @@ public class MainActivity extends Activity {
         // 화면이 완전히 다시 만들어져도 사진 기다리기를 이어 간다.
         if (state != null && state.getBoolean("waiting")) {
             showWaiting(new PhotoWatch(state.getLong("started"), state.getLong("baseline")));
+            shotTried = true; // 이미 찍고 있던 것일 수 있어 두 번 찍지 않는다.
         }
     }
 
@@ -245,8 +247,48 @@ public class MainActivity extends Activity {
         return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** 찍기부터 전송까지 자동으로 할지 처음 한 번 묻는다. 창을 띄웠으면 true. */
+    private boolean offerAuto() {
+        if (store.flag("autoOffered")) return false;
+        if (store.flag("autoSend") && DotCallService.isOn()) {
+            acceptAuto();
+            return false;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("끝까지 자동으로 할까요?")
+                .setMessage("버튼을 한 번 누르면 글라스가 바로 찍고, 사진을 AI로 넘겨 전송까지 합니다.\n\n"
+                        + "보내기 전에 확인하는 화면이 없으니, 다른 사람이나 학생 정보가 찍히지 않게 주의하세요.")
+                .setPositiveButton("자동으로", (d, w) -> {
+                    acceptAuto();
+                    store.flag("autoSend", true);
+                    if (DotCallService.isOn()) askPhoto();
+                    else needService("하나 더 켜야 합니다. ");
+                })
+                .setNegativeButton("직접 하기", (d, w) -> {
+                    store.flag("autoOffered", true);
+                    askPhoto();
+                })
+                .show();
+        return true;
+    }
+
+    private void acceptAuto() {
+        store.flag("autoOffered", true);
+        // 전에 넘어간 카메라 허용을 다시 묻는다.
+        store.flag("cameraAsked", false);
+        store.flag("glassesAsked", false);
+    }
+
+    private void needService(String first) {
+        new AlertDialog.Builder(this)
+                .setMessage(first + "접근성의 '설치된 앱'에서 '글라스 AI 자동 통화'를 켜면 전송 버튼까지 대신 누릅니다.")
+                .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("닫기", null)
+                .show();
+    }
+
     private void askPhoto() {
-        if (watch != null || pages != null || missingApp()) return;
+        if (watch != null || pages != null || missingApp() || offerAuto()) return;
         Glasses glasses = Glasses.find(this);
         if (glasses != null && glasses.hasCamera && askCameraPermission(glasses)) return;
         if (!granted(photoPermission()) && !store.flag("photosAsked")) {
@@ -256,8 +298,7 @@ public class MainActivity extends Activity {
                     : new String[]{photoPermission()}, REQ_PHOTOS);
             return;
         }
-        boolean direct = canShoot(glasses);
-        if (!direct && !granted(photoPermission())) {
+        if (!canShoot(glasses) && !granted(photoPermission())) {
             toast("사진 권한을 '모두 허용'하면 자동으로 찾습니다. 지금은 직접 고르세요.");
             store.flag("photosAsked", false);
             pick();
@@ -270,11 +311,19 @@ public class MainActivity extends Activity {
             sendOne(newest[0]);
             return;
         }
+        shotTried = false;
         showWaiting(new PhotoWatch(System.currentTimeMillis(), newest == null ? -1 : newest[0]));
-        if (direct) {
-            waiting.setMessage("보고 있는 방향 그대로 잠시 멈춰 주세요.");
-            shot = glasses.shoot(handler, this::shotDone);
-        }
+    }
+
+    /** 글라스를 펴거나 막 연결했을 때도 카메라가 보이는 대로 한 번 찍는다. */
+    private void tryShoot() {
+        if (shotTried) return;
+        Glasses g = Glasses.find(this);
+        if (!canShoot(g)) return;
+        shotTried = true;
+        waiting.setTitle("글라스로 찍는 중");
+        waiting.setMessage("보고 있는 방향 그대로 잠시 멈춰 주세요.");
+        shot = g.shoot(handler, this::shotDone);
     }
 
     private boolean canShoot(Glasses g) {
@@ -311,20 +360,33 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String shootHint(Glasses g) {
+        if (g == null) return "앱이 글라스 카메라를 찾으면 바로 찍습니다. 찍히지 않으면 글라스 버튼으로 찍으세요.";
+        if (!g.hasCamera) return "지금은 앱에서 바로 찍을 수 없어 글라스 버튼으로 찍어야 합니다.";
+        return "카메라를 허용하면 앱이 바로 찍습니다. 지금은 글라스 버튼으로 찍으세요.";
+    }
+
     private void showWaiting(PhotoWatch w) {
         watch = w;
         collecting = true;
         long[] last = newestPhoto(this);
+        Glasses g = Glasses.find(this);
         AlertDialog.Builder box = new AlertDialog.Builder(this)
                 .setTitle("글라스로 사진을 찍으세요")
-                .setMessage("사진이 폰에 도착하면 " + ai.appName() + "로 자동으로 넘깁니다.")
+                .setMessage(shootHint(g) + "\n\n사진이 도착하면 " + ai.appName() + "로 자동으로 넘깁니다.")
                 .setPositiveButton("사진 고르기", (d, b) -> {
                     closeWaiting();
                     pick();
                 })
                 .setNegativeButton("취소", (d, b) -> closeWaiting())
                 .setOnCancelListener(d -> closeWaiting());
-        if (last != null) {
+        if (g != null && g.hasCamera && !canShoot(g)) {
+            box.setNeutralButton("자동 촬영 켜기", (d, b) -> {
+                closeWaiting();
+                acceptAuto();
+                askPhoto();
+            });
+        } else if (last != null) {
             box.setNeutralButton("마지막 사진", (d, b) -> {
                 closeWaiting();
                 sendOne(last[0]);
@@ -336,6 +398,7 @@ public class MainActivity extends Activity {
 
     private void watchPhoto() {
         if (watch == null) return;
+        tryShoot();
         long[] newest = newestPhoto(this);
         int state = watch.check(newest, System.currentTimeMillis());
         if (state == PhotoWatch.WAIT) {
@@ -497,12 +560,7 @@ public class MainActivity extends Activity {
         }
         if (missingApp()) return;
         if (!DotCallService.isOn()) {
-            new AlertDialog.Builder(this)
-                    .setMessage("자동 질문은 '자동 누르기 권한'이 필요합니다. 접근성의 '설치된 앱'에서 "
-                            + "'글라스 AI 자동 통화'를 켜 주세요.")
-                    .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-                    .setNegativeButton("닫기", null)
-                    .show();
+            needService("자동 질문은 '자동 누르기 권한'이 필요합니다. ");
             return;
         }
         if (!granted(photoPermission())) {
@@ -557,6 +615,10 @@ public class MainActivity extends Activity {
             if (granted(photoPermission())) toggleAuto();
             else toast("사진 권한을 '모두 허용'해야 자동 질문을 쓸 수 있습니다.");
             return;
+        }
+        if ((code == REQ_CAMERA || code == REQ_GLASSES) && results.length > 0
+                && results[0] != PackageManager.PERMISSION_GRANTED) {
+            toast("카메라를 허용하지 않아 글라스 버튼으로 찍어야 합니다. 앱 정보의 권한에서 바꿀 수 있습니다.");
         }
         askPhoto(); // 다음 단계로 넘어간다. 같은 권한은 다시 묻지 않는다.
     }

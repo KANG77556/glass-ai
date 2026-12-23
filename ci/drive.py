@@ -110,7 +110,7 @@ def arrive(n, src='/tmp/p.png'):
     sh('mkdir', '-p', '/sdcard/DCIM/Glasses'); adb('push', src, f'/sdcard/DCIM/Glasses/{n}{src[-4:]}')
     sh('content', 'call', '--uri', 'content://media/', '--method', 'scan_volume', '--arg', 'external_primary'); time.sleep(1)
 def photo():
-    clear(); app(); tap('글라스 사진으로 묻기'); shot('30_permission')
+    clear(); app(); tap('글라스 사진으로 묻기'); check('끝까지 자동 안내', has('끝까지 자동으로 할까요')); shot('30_offer'); tap('직접 하기'); shot('30_permission')
     for t in ('Allow all', '모두 허용'):
         if has(t): tap(t); break
     time.sleep(1); check('사진 기다리는 창', has('글라스로 사진을 찍으세요')); shot('31_waiting')
@@ -175,7 +175,7 @@ def code(sec):
 def helper():
     speech('점검 말하기'); clear(); app(); tap('설정', True); tap('점검 도우미', scroll=6); shot('62_check'); check('점검 화면', has('차례로 점검하기') and has('고치기')); tap('차례로 점검하기'); shot('63_check_start'); tap('시작', True); time.sleep(2); shot('64_check_sound'); tap('글라스', True)
     time.sleep(5); shot('65_check_mic'); time.sleep(16); shot('66_check_photo'); arrive('q'); n = code(20); sh('settings', 'put', 'global', 'fake_answer', f"'숫자는 {n}입니다.'"); wait_read(45); time.sleep(8); shot('67_check_done')
-    s = ' '.join(t for t, b in nodes()); check('점검 결과 창', '모두 통과했습니다' in s and s.count(': 통과') == 4, f'{n} {s[:200]}'); tap('닫기', True); check('결과 줄', seek('글라스에서 들림') and seek('그림을 보내고 답을 읽음')); shot('67_check_rows')
+    s = ' '.join(t for t, b in nodes()); check('점검 결과 창', '1가지가 안 됩니다' in s and '자동 촬영: 안 됨. 앱이 글라스를 찾지 못함' in s and s.count(': 통과') == 4, f'{n} {s[:200]}'); tap('닫기', True); check('결과 줄', seek('글라스에서 들림') and seek('그림을 보내고 답을 읽음')); shot('67_check_rows')
     clear(); tap('ChatGPT 사진 질문', scroll=2); wait_read(45); time.sleep(6); shot('68_check_wrong'); check('다른 숫자면 안 됨', seek('숫자가 다름')); sh('settings', 'put', 'global', 'fake_answer', 'none')
 step('점검 도우미', helper)
 def quick():
@@ -185,8 +185,13 @@ def quick():
     home(); clear(); sh('cmd', 'statusbar', 'add-tile', PKG + '/.QuickTile'); time.sleep(2); sh('cmd', 'statusbar', 'expand-settings'); time.sleep(2); shot('51_tile'); sh('cmd', 'statusbar', 'click-tile', PKG + '/.QuickTile'); check('빠른 설정', 'voice' in wait('voice', 10), fake()); sh('cmd', 'statusbar', 'collapse')
 step('빠른 실행', quick)
 def report_copy():
-    app(); tap('설정', True); tap('글라스 카메라 시험', scroll=5); shot('60_camera'); check('누른 뒤에도 보던 자리 유지', has('글라스 카메라 시험')); tap('진단 결과 복사', scroll=6); shot('61_report'); sh('input', 'keyevent', '4')
+    app(); tap('설정', True); tap('질문 바꾸기', scroll=5); tap('닫기', True); tap('얼굴 가리기'); shot('60_place'); check('누른 뒤에도 보던 자리 유지', has('질문 바꾸기')); tap('얼굴 가리기'); tap('자동 촬영', scroll=0); shot('60_camera'); tap('진단 결과 복사', scroll=6); shot('61_report'); sh('input', 'keyevent', '4')
 step('진단', report_copy)
+def full_auto():
+    sh('pm', 'clear', PKG); service(False); app(); tap('나중에'); tap('ChatGPT', True); sh('pm', 'grant', PKG, 'android.permission.READ_MEDIA_IMAGES')
+    tap('글라스 사진으로 묻기'); tap('자동으로', True); check('전송 권한 안내', has('하나 더 켜야 합니다')); shot('80_need_service'); tap('닫기', True)
+    service(True); clear(); app(); tap('글라스 사진으로 묻기'); check('다시 묻지 않음', has('글라스로 사진을 찍으세요')); shot('81_auto_wait'); arrive('r'); got = wait('sent', 40); check('고른 뒤에는 전송까지 자동', got.count('sent') == 1, got)
+step('끝까지 자동', full_auto)
 def monkey():
     sh('monkey', '-p', PKG, '--pct-syskeys', '0', '-s', '7', '--throttle', '60', '1500', t=300); home(); c = crashes(); check('무작위 1500회 치명적 오류 없음', not c, c[:6])
 def update():
