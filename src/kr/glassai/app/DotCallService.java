@@ -2,6 +2,7 @@ package kr.glassai.app;
 
 import android.accessibilityservice.AccessibilityService;
 import android.graphics.Rect;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -63,6 +64,9 @@ public class DotCallService extends AccessibilityService {
     private String question = "";
     private boolean readNext;
     private boolean aloud;
+    /** 입력창에 넣을 이어진 질문. 넣고 나면 null. */
+    private String typing;
+    private boolean typed;
     private Heard heard;
     private boolean asked;
     private Set<String> before = new HashSet<>();
@@ -131,6 +135,19 @@ public class DotCallService extends AccessibilityService {
         s.begin(send ? Store.SEND : READ, ai);
     }
 
+    /** 열려 있는 대화의 입력창에 질문을 넣고 전송한 뒤 답을 읽는다. */
+    static void followUp(Ai ai, String question, Heard heard) {
+        afterShare(ai, question, true, true, heard);
+        if (instance != null) instance.typing = question;
+        else heard.done(null, "자동 누르기 권한이 필요함");
+    }
+
+    /** 지금 그 AI 앱 화면이 앞에 있는지. */
+    static boolean isShowing(Ai ai) {
+        AccessibilityNodeInfo root = instance == null ? null : instance.getRootInActiveWindow();
+        return root != null && ai.pkg.equals(String.valueOf(root.getPackageName()));
+    }
+
     private void tell(String text, String problem) {
         Heard h = heard;
         heard = null;
@@ -152,6 +169,8 @@ public class DotCallService extends AccessibilityService {
         s.readySince = 0;
         s.entered = false;
         s.tabClicked = false;
+        s.typing = null;
+        s.typed = false;
         s.active = true;
         s.handler.postDelayed(s.tick, 400);
     }
@@ -197,7 +216,7 @@ public class DotCallService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         boolean inside = root != null && ai.pkg.equals(String.valueOf(root.getPackageName()));
         // 사진은 올라가는 시간이 있어 조금 더 기다린다.
-        if (elapsed >= (kind == READ ? 120_000 : kind == Store.SEND ? 30_000 : 18_000)) {
+        if (elapsed >= (kind == READ ? 120_000 : typing != null ? 10_000 : kind == Store.SEND ? 30_000 : 18_000)) {
             if (kind == READ && !answer.isEmpty()) found(); // 아주 긴 답은 나온 데까지 읽는다.
             else if (inside) failed();
             else tell(null, "앱이 열리지 않음");
@@ -213,6 +232,14 @@ public class DotCallService extends AccessibilityService {
         List<Item> items = scan(root);
         if (kind == READ) return listen(root, items);
         lastLabels = names(items);
+        if (typing != null) {
+            AccessibilityNodeInfo box = inputBox(root, null);
+            if (box == null || !type(box, typing)) return true;
+            typing = null;
+            typed = true;
+            startedAt = SystemClock.elapsedRealtime();
+            return true;
+        }
         AccessibilityNodeInfo mine = only(items, learned.isEmpty() ? set() : set(learned), false);
 
         if (kind == Store.SEND) {
@@ -223,7 +250,7 @@ public class DotCallService extends AccessibilityService {
             }
             // 사진이 붙기 전에 질문만 먼저 보내지 않도록 버튼이 잠시 유지되는지 본다.
             if (readySince == 0) readySince = elapsed;
-            if (elapsed - readySince < 2_000) return true;
+            if (elapsed - readySince < (typed ? 600 : 2_000)) return true;
             Set<String> old = new HashSet<>();
             for (Line l : lines(root)) old.add(l.text);
             if (finish(send) || !readNext || !lastLabels.isEmpty()) return false;
@@ -313,8 +340,9 @@ public class DotCallService extends AccessibilityService {
     }
 
     private boolean isQuestion(String text) {
-        String head = question.length() > 20 ? question.substring(0, 20) : question;
-        return !head.isEmpty() && text.startsWith(head);
+        // 짧은 질문은 답의 첫머리와 겹칠 수 있어 똑같을 때만 질문으로 본다. '왜'와 '왜냐하면'
+        return question.length() > 20 ? text.startsWith(question.substring(0, 20))
+                : !question.isEmpty() && text.equals(question);
     }
 
     /** 입력창에 질문이 아직 남아 있는지. */
@@ -325,6 +353,30 @@ public class DotCallService extends AccessibilityService {
             if (child != null && writing(child)) return true;
         }
         return false;
+    }
+
+    /** 화면에서 가장 아래에 있는 입력창. */
+    private static AccessibilityNodeInfo inputBox(AccessibilityNodeInfo node, AccessibilityNodeInfo best) {
+        if (node.isEditable() && node.isVisibleToUser() && node.isEnabled()) {
+            if (best == null || top(node) >= top(best)) best = node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) best = inputBox(child, best);
+        }
+        return best;
+    }
+
+    private static int top(AccessibilityNodeInfo node) {
+        Rect r = new Rect();
+        node.getBoundsInScreen(r);
+        return r.top;
+    }
+
+    private static boolean type(AccessibilityNodeInfo box, String text) {
+        Bundle b = new Bundle();
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
     }
 
     private static boolean worthReading(Line l) {
@@ -380,6 +432,11 @@ public class DotCallService extends AccessibilityService {
             new Store(this).note("readResult", "답을 찾지 못함");
             if (aloud) Speaker.say(this, "답을 읽지 못했습니다. 폰을 확인하세요.");
             tell(null, "화면에서 답을 찾지 못함");
+            return;
+        }
+        if (typing != null) {
+            typing = null;
+            tell(null, "입력창을 찾지 못함");
             return;
         }
         String what = kind == Store.SEND ? "전송 버튼" : ai == Ai.DOT ? "통화 버튼" : "음성 버튼";

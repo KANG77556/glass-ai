@@ -49,7 +49,8 @@ final class Report {
             String learned = store.learned((Integer) t[0], (Ai) t[1]);
             if (!learned.isEmpty()) s.append("배움 ").append(t[2]).append(": ").append(learned).append('\n');
         }
-        s.append("질문 방식: ").append(store.question() == Store.VOICE ? "말로" : "정해 둔 질문").append(", 기록: ")
+        s.append("질문 방식: ").append(store.question() == Store.VOICE ? "말로" : "정해 둔 질문").append(", 이어서 묻기: ")
+                .append(SettingsActivity.FOLLOW[(int) store.number("follow", Follow.WITH_VOICE)]).append(", 기록: ")
                 .append(yes(History.on(c))).append('\n');
         s.append(CheckActivity.results(store));
         if (!DotCallService.lastLabels.isEmpty()) s.append("화면의 버튼 이름: ").append(DotCallService.lastLabels).append('\n');

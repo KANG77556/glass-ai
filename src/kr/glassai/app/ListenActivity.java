@@ -30,6 +30,8 @@ public class ListenActivity extends Activity {
     private Ai ai;
     private List<Uri> photos;
     private boolean handsFree;
+    /** 답을 들은 뒤 이어서 묻는 창. */
+    private boolean follow;
     private Ear ear;
     private boolean sending;
     private String state = "";
@@ -49,6 +51,16 @@ public class ListenActivity extends Activity {
         }
     }
 
+    static void openFollow(Context c, Ai ai, String record) {
+        try {
+            c.startActivity(new Intent(c, ListenActivity.class).putExtra("ai", ai.name()).putExtra("follow", true)
+                    .putExtra("record", record)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        } catch (RuntimeException ignored) {
+            // 듣는 창을 열 수 없으면 여기서 대화를 끝낸다.
+        }
+    }
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -58,8 +70,9 @@ public class ListenActivity extends Activity {
         ai = Ai.of(getIntent().getStringExtra("ai"), store.ai());
         photos = getIntent().getParcelableArrayListExtra("photos");
         handsFree = getIntent().getBooleanExtra("handsFree", false);
-        setFinishOnTouchOutside(false);
-        if (photos == null || photos.isEmpty()) {
+        follow = getIntent().getBooleanExtra("follow", false);
+        setFinishOnTouchOutside(follow);
+        if (!follow && (photos == null || photos.isEmpty())) {
             finish();
             return;
         }
@@ -72,6 +85,7 @@ public class ListenActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) begin();
+        else if (follow) finish();
         else show("마이크 권한이 없어 들을 수 없습니다", "");
     }
 
@@ -119,10 +133,18 @@ public class ListenActivity extends Activity {
                 else missed(problem);
             }
         });
-        ear.start(Speaker.allowed(this) ? "무엇이 궁금하세요?" : null);
+        ear.start(Speaker.allowed(this) ? title() : null);
+    }
+
+    private String title() {
+        return follow ? "더 물어볼까요?" : "무엇이 궁금하세요?";
     }
 
     private void heard(String text) {
+        if (follow && text.matches("(아니|아니오|아니요|아니야|괜찮아|괜찮아요|됐어|됐어요|없어|없어요|끝)[.!]?")) {
+            finish();
+            return;
+        }
         if (text.matches("(취소|그만|취소해|취소해 ?줘|그만해)[.!]?")) {
             Speaker.say(this, "취소했습니다.");
             finish();
@@ -132,6 +154,10 @@ public class ListenActivity extends Activity {
     }
 
     private void missed(String problem) {
+        if (follow) {
+            finish();
+            return;
+        }
         show(problem, "");
         if (!handsFree) return;
         Speaker.say(this, "기본 질문으로 물어볼게요.");
@@ -143,6 +169,11 @@ public class ListenActivity extends Activity {
         sending = true;
         if (ear != null) ear.stop();
         show(ai.appName() + "로 보내는 중", question);
+        if (follow) {
+            Follow.ask(getApplicationContext(), ai, getIntent().getStringExtra("record"), question);
+            finish();
+            return;
+        }
         boolean auto = getIntent().getBooleanExtra("autoSend", false) && DotCallService.isOn();
         Asker.send(this, ai, photos, question, auto, (problem, hidden) -> {
             if (problem != null) {
@@ -160,7 +191,7 @@ public class ListenActivity extends Activity {
         this.words = words;
         if (stateView == null) return;
         stateView.setText(state);
-        wordsView.setText(words.isEmpty() ? "예: 이 식물 이름이 뭐야" : words);
+        wordsView.setText(!words.isEmpty() ? words : follow ? "예: 더 쉽게 설명해줘" : "예: 이 식물 이름이 뭐야");
         wordsView.setTextColor(words.isEmpty() ? Ui.GRAY : Ui.INK);
     }
 
@@ -169,7 +200,7 @@ public class ListenActivity extends Activity {
         column.setOrientation(LinearLayout.VERTICAL);
         column.setBackgroundColor(Color.WHITE);
         column.setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(16));
-        column.addView(ui.text("무엇이 궁금하세요?", 24, Ui.INK, true));
+        column.addView(ui.text(title(), 24, Ui.INK, true));
         stateView = ui.text("", 15, Ui.BLUE, true);
         column.addView(stateView, Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(8)));
         wordsView = ui.text("", 20, Ui.INK, false);
@@ -181,9 +212,9 @@ public class ListenActivity extends Activity {
         }), new LinearLayout.LayoutParams(0, ui.dp(56), 1));
         LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, ui.dp(56), 1);
         right.leftMargin = ui.dp(8);
-        row.addView(ui.button("취소", 16, Ui.SOFT, Ui.INK, ui.dp(16), this::finish), right);
+        row.addView(ui.button(follow ? "끝내기" : "취소", 16, Ui.SOFT, Ui.INK, ui.dp(16), this::finish), right);
         column.addView(row, Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(16)));
-        column.addView(ui.button("'" + store.questionName(0) + "'로 묻기", 16, Color.WHITE, Ui.BLUE, ui.dp(16),
+        if (!follow) column.addView(ui.button("'" + store.questionName(0) + "'로 묻기", 16, Color.WHITE, Ui.BLUE, ui.dp(16),
                 () -> send(store.questionText(0))), Ui.size(Ui.MATCH, ui.dp(48), ui.dp(4)));
         setContentView(column);
         int width = getResources().getDisplayMetrics().widthPixels;

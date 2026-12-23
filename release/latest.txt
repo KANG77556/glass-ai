@@ -1,4 +1,4 @@
-versionCode=9
-versionName=0.7.0
-notes=버튼 한 번으로 촬영부터 전송까지 자동
-sha256=e0339a8488b8ebd7af8812d7e72a37b0c98d2c33a89ff7af13b1a9a279b19c14
+versionCode=10
+versionName=0.8.0
+notes=측면 버튼으로 찍고 묻기, 답 듣고 이어서 묻기
+sha256=a5da2c15d794d571999a507858d1cce2013f6ecbaf3ff3ef89b62c43f9e38ee8

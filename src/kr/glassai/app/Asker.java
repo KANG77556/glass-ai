@@ -64,8 +64,11 @@ final class Asker {
         String full = read ? question + FOR_EARS : question;
         int way = ai.ask(c, photos, full);
         if (way == Ai.DIRECT) {
-            DotCallService.afterShare(ai, full, autoSend, read, record == null ? null : (text, problem) -> {
-                if (text != null) History.answer(app, record, text);
+            boolean follow = read && autoSend && Follow.on(new Store(c));
+            DotCallService.afterShare(ai, full, autoSend, read, record == null && !follow ? null : (text, problem) -> {
+                if (text == null) return;
+                if (record != null) History.answer(app, record, text);
+                if (follow && problem == null) Follow.listen(app, ai, record);
             });
         } else if (way == Ai.FAILED && record != null) {
             History.delete(app, record);

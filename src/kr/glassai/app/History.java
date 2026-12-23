@@ -104,6 +104,16 @@ final class History {
         }
     }
 
+    /** 같은 대화에서 이어진 질문과 답을 뒤에 붙인다. */
+    static synchronized void follow(Context c, String id, String question, String text) {
+        try {
+            JSONObject o = read(c, id);
+            write(c, id, o.put("answer", (o.optString("answer") + "\n\n질문: " + question + "\n" + text).trim()));
+        } catch (IOException | JSONException e) {
+            Log.w("GlassAI", "history", e);
+        }
+    }
+
     static synchronized Entry get(Context c, String id) {
         try {
             return new Entry(id, read(c, id));

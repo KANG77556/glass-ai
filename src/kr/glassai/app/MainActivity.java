@@ -115,7 +115,8 @@ public class MainActivity extends Activity {
     private void accept(Intent i) {
         if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         String action = i.getAction();
-        if (TALK.equals(action) || Intent.ACTION_ASSIST.equals(action)) pending = TALK;
+        if (Intent.ACTION_ASSIST.equals(action)) pending = store.flag("sidePhoto") ? ASK : TALK;
+        else if (TALK.equals(action)) pending = TALK;
         else if (ASK.equals(action)) pending = ASK;
         else return;
         Ai chosen = Ai.of(i.getStringExtra("ai"), ai);

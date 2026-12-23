@@ -99,6 +99,7 @@ w=h=600
 r=b"".join(b"\\0"+bytes((x*y)%256 for x in range(w*3)) for y in range(h))
 c=lambda t,d:struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d))
 open("/tmp/p.png","wb").write(b"\\x89PNG\\r\\n\\x1a\\n"+c(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+c(b"IDAT",zlib.compress(r))+c(b"IEND",b""))'''], check=True)
+MORE = len(re.search(r'MORE = "([^"]+)"', open('ci/fake/Fake.java').read()).group(1))
 ANSWER = len(re.search(r'ANSWER = "([^"]+)"', open('ci/fake/Fake.java').read()).group(1))
 def reads(): return [int(x) for x in re.findall(r'GlassAI\s*:\s*read (\d+)', sh('logcat', '-d', '-s', 'GlassAI:I'))]
 def wait_read(sec):
@@ -150,15 +151,28 @@ def voice():
     for t in ('While using the app', '앱 사용 중에만 허용'):
         if has(t): tap(t); break
     check('말로 묻기 고름', has('찍고 말로 묻기')); shot('52_voice_main')
-    speech('이거 얼마야'); clear(); tap('찍고 말로 묻기'); time.sleep(1); arrive('k'); wait('listen', 20); time.sleep(2); shot('53_listening'); screen(*OPEN); shot('53_listening_open'); got = wait('sent', 40); check('듣는 중에 펼쳐도 말한 질문 전달', any('text 이거 얼마야' in g for g in got) and got.count('sent') == 1, got); screen(*FOLDED); wait_read(40)
+    speech('이거 얼마야|none'); clear(); tap('찍고 말로 묻기'); time.sleep(1); arrive('k'); wait('listen', 20); time.sleep(2); shot('53_listening'); screen(*OPEN); shot('53_listening_open'); got = wait('sent', 40); check('듣는 중에 펼쳐도 말한 질문 전달', any('text 이거 얼마야' in g for g in got) and got.count('sent') == 1, got); screen(*FOLDED); wait_read(40)
     speech('none'); clear(); app(); tap('찍고 말로 묻기'); time.sleep(1); arrive('l'); time.sleep(16); shot('54_missed'); check('못 들으면 보내지 않고 기다림', has('말을 알아듣지 못함') and not any(g.startswith('photo') for g in fake()), fake())
-    speech('이 꽃 이름이 뭐야'); tap('다시 말하기'); got = wait('sent', 40); check('다시 말하기', any('text 이 꽃 이름이 뭐야' in g for g in got), got); wait_read(40)
+    speech('이 꽃 이름이 뭐야|none'); tap('다시 말하기'); got = wait('sent', 40); check('다시 말하기', any('text 이 꽃 이름이 뭐야' in g for g in got), got); wait_read(40)
     app(); tap('찍으면 자동 질문 켜기'); time.sleep(1); home(); time.sleep(4)
-    speech('이거 영어로 뭐라고 해'); clear(); arrive('m'); got = wait('sent', 50); check('홈 화면에서 찍고 말로 질문', any('text 이거 영어로 뭐라고 해' in g for g in got) and got.count('sent') == 1, got); wait_read(40); time.sleep(12)
+    speech('이거 영어로 뭐라고 해|none'); clear(); arrive('m'); got = wait('sent', 50); check('홈 화면에서 찍고 말로 질문', any('text 이거 영어로 뭐라고 해' in g for g in got) and got.count('sent') == 1, got); wait_read(40); time.sleep(12)
     home(); speech('none'); clear(); arrive('n'); got = wait('sent', 50); check('자동 질문에서 말이 없으면 기본 질문', any('무엇인지' in g for g in got), got); wait_read(40); time.sleep(12)
     home(); speech('취소'); clear(); arrive('o'); time.sleep(30); check('취소라고 말하면 안 보냄', not any(g.startswith('photo') for g in fake()) and 'listen ko-KR' in fake(), fake())
     app(); tap('자동 질문 중'); tap('이게 뭐야?', True); check('정해 둔 질문으로 되돌림', has('글라스 사진으로 묻기'))
 step('말로 묻기', voice)
+def follow():
+    app(); tap('말로', True); speech('이거 얼마야|왜 비싸|아니'); clear(); tap('찍고 말로 묻기'); time.sleep(1); arrive('t'); wait('sent', 40)
+    for _ in range(40):
+        if fake().count('listen ko-KR') > 1: break
+        time.sleep(1)
+    time.sleep(2); shot('59_follow'); got = wait('more', 30); check('답을 들은 뒤 이어서 묻기', 'more 왜 비싸' in got and got.count('sent') == 1, got)
+    for _ in range(50):
+        if fake().count('listen ko-KR') > 2: break
+        time.sleep(1)
+    check('이어진 답만 읽기', reads() == [ANSWER, MORE], f'{reads()} 기대 {[ANSWER, MORE]}'); time.sleep(15); shot('59_follow_end'); got = fake(); check('아니라고 하면 끝', got.count('listen ko-KR') == 3 and sum(g.startswith('more') for g in got) == 1, got)
+    app(); tap('이게 뭐야?', True); tap('기록', True); tap('이거 얼마야'); check('이어진 대화도 한 기록에', has('질문: 왜 비싸')); shot('59_follow_history'); tap('닫기', True); tap('닫기', True)
+    clear(); app(); tap('글라스 사진으로 묻기'); time.sleep(1); arrive('u'); wait('sent', 25); wait_read(40); time.sleep(12); check('정해 둔 질문은 이어서 묻지 않음', 'listen ko-KR' not in fake(), fake())
+step('이어서 묻기', follow)
 def history():
     app(); tap('기록', True); shot('55_history'); check('기록 목록', has('이거 영어로 뭐라고 해')); tap('이거 영어로 뭐라고 해'); shot('56_answer'); check('기록에 답 전체', has('세 번째 문장입니다') and has('소리로 듣기')); clear(); tap('소리로 듣기', True)
     tap('이 기록 지우기', scroll=1); tap('지우기', True); time.sleep(1); check('하나 지우기', not has('이거 영어로 뭐라고 해') and has('이 꽃 이름이 뭐야'))
@@ -182,6 +196,8 @@ def quick():
     home(); clear(); sh('am', 'start', '-a', PKG + '.TALK', '--es', 'ai', 'GPT', '-n', PKG + '/.MainActivity'); check('바로가기', 'voice' in wait('voice', 8), fake())
     home(); clear(); sh('cmd', 'role', 'add-role-holder', '--user', '0', 'android.app.role.ASSISTANT', PKG); check('어시스턴트 지정', PKG in sh('cmd', 'role', 'get-role-holders', 'android.app.role.ASSISTANT'))
     sh('input', 'keyevent', '219'); check('어시스턴트 버튼으로 말하기', 'voice' in wait('voice', 10), fake()); shot('50_assist')
+    app(); tap('설정', True); tap('측면 버튼', scroll=2); shot('50_side'); tap('찍고 묻기'); check('측면 버튼 설정', has('찍고 묻기')); home(); clear()
+    sh('input', 'keyevent', '219'); time.sleep(3); check('측면 버튼으로 찍고 묻기', has('글라스로 사진을 찍으세요')); arrive('v'); got = wait('sent', 40); check('측면 버튼 뒤 전송까지', got.count('sent') == 1, got); wait_read(40)
     home(); clear(); sh('cmd', 'statusbar', 'add-tile', PKG + '/.QuickTile'); time.sleep(2); sh('cmd', 'statusbar', 'expand-settings'); time.sleep(2); shot('51_tile'); sh('cmd', 'statusbar', 'click-tile', PKG + '/.QuickTile'); check('빠른 설정', 'voice' in wait('voice', 10), fake()); sh('cmd', 'statusbar', 'collapse')
 step('빠른 실행', quick)
 def report_copy():

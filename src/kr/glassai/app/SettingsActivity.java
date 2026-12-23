@@ -39,6 +39,7 @@ public class SettingsActivity extends Activity {
     private Ui ui;
     private Store store;
     private LinearLayout column;
+    static final String[] FOLLOW = {"말로 물을 때", "항상", "꺼짐"};
     static final String[] READ = {"글라스만", "폰도", "꺼짐"};
     private int teaching = -1;
     private Glasses.Shot shot;
@@ -106,7 +107,7 @@ public class SettingsActivity extends Activity {
         row("버튼 가르치기", "버튼을 못 찾을 때 이름을 골라 알려 줍니다", "", this::teach);
 
         head("빠르게 열기");
-        row("측면 버튼으로 말하기", "디지털 어시스턴트 앱으로 글라스 AI를 고르세요", isAssistant() ? "켜짐" : "꺼짐",
+        row("측면 버튼", "길게 눌러 바로 말하거나, 찍고 묻습니다", !isAssistant() ? "꺼짐" : store.flag("sidePhoto") ? "찍고 묻기" : "말하기",
                 this::sideButton);
         row("빠른 설정에 추가", "화면을 내려 한 번에 말하기", "", this::addTile);
 
@@ -115,6 +116,8 @@ public class SettingsActivity extends Activity {
                 ? "시험 전" : "촬영 성공".equals(store.note("camera")) ? "성공" : "안 됨", this::testCamera);
         row("답변 읽어 주기", "사진 질문의 답을 소리로 들려줍니다", !DotCallService.isOn() ? "권한 필요"
                 : READ[(int) store.number("read", Speaker.GLASSES)], this::chooseRead);
+        row("이어서 묻기", "답을 들은 뒤 같은 대화에 말로 더 묻습니다", FOLLOW[(int) store.number("follow", Follow.WITH_VOICE)],
+                this::chooseFollow);
         row("얼굴 가리기", "보내기 전에 폰 안에서 가립니다. 옆모습은 놓칠 수 있습니다",
                 store.flag("showFaces") ? "꺼짐" : "켜짐", () -> {
                     store.flag("showFaces", !store.flag("showFaces"));
@@ -155,7 +158,8 @@ public class SettingsActivity extends Activity {
 
     private void row(String title, String about, String value, Runnable click) {
         boolean good = value.equals("켜짐") || value.equals("성공") || value.equals("글라스만") || value.equals("폰도")
-                || value.equals("글라스");
+                || value.equals("글라스") || value.equals("말로 물을 때") || value.equals("항상")
+                || value.equals("찍고 묻기") || value.equals("말하기");
         ui.row(column, title, about, value, good ? Ui.BLUE : Ui.GRAY, click);
     }
 
@@ -255,11 +259,23 @@ public class SettingsActivity extends Activity {
     }
 
     private void sideButton() {
+        AlertDialog.Builder box = new AlertDialog.Builder(this).setTitle("측면 버튼을 길게 누르면")
+                .setItems(new String[]{"고른 AI와 말하기", "찍고 묻기"}, (d, i) -> {
+                    store.flag("sidePhoto", i == 1);
+                    draw();
+                    if (!isAssistant()) explainSide();
+                })
+                .setNegativeButton("닫기", null);
+        if (isAssistant()) box.setNeutralButton("되돌리기", (d, w) -> open(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)));
+        box.show();
+    }
+
+    private void explainSide() {
         new AlertDialog.Builder(this)
-                .setTitle("측면 버튼으로 말하기")
-                .setMessage("다음 화면에서 디지털 어시스턴트 앱을 '글라스 AI'로 바꾸면, 측면 버튼을 길게 눌러 "
-                        + "마지막에 고른 AI와 바로 말할 수 있습니다.\n\n폰의 Gemini 호출이 이 앱으로 바뀝니다. "
-                        + "글라스의 Gemini까지 이상해지면 같은 화면에서 Google로 되돌리세요.")
+                .setTitle("측면 버튼 켜기")
+                .setMessage("다음 화면에서 디지털 어시스턴트 앱을 '글라스 AI'로 바꾸세요. 길게 눌러도 열리지 않으면 "
+                        + "폰 설정의 '측면 버튼'에서 길게 누르기를 디지털 어시스턴트로 바꾸세요.\n\n"
+                        + "폰의 Gemini 호출이 이 앱으로 바뀝니다. 글라스의 Gemini까지 이상해지면 같은 화면에서 Google로 되돌리세요.")
                 .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)))
                 .setNegativeButton("취소", null)
                 .show();
@@ -285,6 +301,16 @@ public class SettingsActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("답변 읽어 주기")
                 .setItems(new String[]{"글라스가 연결됐을 때만", "연결이 없으면 폰 스피커로도", "읽지 않기"}, (d, i) -> {
                     store.saveNumber("read", i);
+                    draw();
+                })
+                .setNegativeButton("닫기", null).show();
+    }
+
+    private void chooseFollow() {
+        if (needService()) return;
+        new AlertDialog.Builder(this).setTitle("답을 들은 뒤 이어서 묻기")
+                .setItems(new String[]{"질문을 '말로' 골랐을 때만", "항상", "이어서 묻지 않기"}, (d, i) -> {
+                    store.saveNumber("follow", i);
                     draw();
                 })
                 .setNegativeButton("닫기", null).show();

@@ -39,4 +39,12 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
    H[1]="x";Handler.next=null;SystemClock.now=1000;AccessibilityService.ROOT=scr;DotCallService.afterShare(Ai.GPT,Q,true,false,h);go.accept(900);chk("소리 없이 기록만","삼천 원입니다.".equals(H[0])&&H[1]==null&&Speaker.said==null,"["+H[0]+"] "+Speaker.said);
    H[0]=null;H[1]=null;box.t=Q;send.en=true;AccessibilityNodeInfo s3=r(box,send);send.on=()->{box.t="";send.en=false;s3.add(txt(Q,20));};
    Handler.next=null;SystemClock.now=1000;AccessibilityService.ROOT=s3;DotCallService.afterShare(Ai.GPT,Q,true,true,h);go.accept(30);AccessibilityService.ROOT=own();go.accept(900);chk("도중에 나가면 까닭을 알리고 끝",H[0]==null&&H[1]!=null&&H[1].contains("나감")&&!DotCallService.busy(),H[1]);}
+  {String[] H={null,null};DotCallService.Heard h=(x1,p1)->{H[0]=x1;H[1]=p1;};
+   java.util.function.IntConsumer go=lim->{int g=0;while(Handler.next!=null&&g++<lim){SystemClock.now=Handler.at;Runnable x=Handler.next;Handler.next=null;x.run();}};
+   AccessibilityNodeInfo find=n(null),box=n(null),send=n("전송");find.edit=box.edit=true;find.click=box.click=false;find.t="";box.t="";find.y=0;box.y=200;send.en=false;
+   AccessibilityNodeInfo scr=r(find,txt("이거 얼마야",20),txt("삼천 원입니다.",40),box,send);box.on=()->send.en=true;send.on=()->{send.en=false;box.t="";scr.add(txt("왜",60));scr.add(txt("왜냐하면 재료가 비쌉니다.",80));};
+   Speaker.said=null;Handler.next=null;SystemClock.now=1000;AccessibilityService.ROOT=scr;DotCallService.followUp(Ai.GPT,"왜",h);go.accept(900);
+   chk("이어서 묻고 새 답만 읽기","왜냐하면 재료가 비쌉니다.".equals(H[0])&&H[0].equals(Speaker.said)&&send.clicks==1&&find.t.isEmpty(),"["+H[0]+"]");
+   chk("지금 보이는 앱 확인",DotCallService.isShowing(Ai.GPT)&&!DotCallService.isShowing(Ai.CLAUDE),"");
+   int c0=send.clicks;Handler.next=null;SystemClock.now=1000;AccessibilityService.ROOT=r(txt("글만 있음",20),send);DotCallService.followUp(Ai.GPT,"왜",h);go.accept(900);chk("입력창 없으면 안 누르고 까닭을 알림",H[0]==null&&"입력창을 찾지 못함".equals(H[1])&&send.clicks==c0&&!DotCallService.busy(),H[1]);}
   System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }
