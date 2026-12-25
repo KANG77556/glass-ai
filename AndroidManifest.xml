@@ -82,7 +82,7 @@
             android:name=".GlassActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:requiredDisplayCategory="xr_projected"
+            android:requiredDisplayCategory="android.hardware.display.category.XR_PROJECTED"
             android:taskAffinity="kr.glassai.app.glass">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
