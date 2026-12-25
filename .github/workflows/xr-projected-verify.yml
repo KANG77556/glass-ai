@@ -37,7 +37,7 @@ jobs:
           python3 test/xr_camera_policy_test.py
           javac -version
           bash test/sim.sh
-      - name: Reverify corrected XR annotation and test-only APK with public Android SDK and Jetpack
+      - name: Reverify Gradle SDK manifest and test-only APK with public Android SDK and Jetpack
         shell: bash
         run: |
           set -euo pipefail
