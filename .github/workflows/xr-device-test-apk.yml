@@ -1,0 +1,71 @@
+name: Glass AI XR device diagnostic APK
+'on':
+  push:
+    branches: ['dev/xr-device-test-apk']
+    paths: ['.github/workflows/xr-device-test-apk.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/dev/xr-device-test-apk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /AndroidManifest.xml
+            /src/
+            /test/
+            /settings.gradle
+            /build.gradle
+            /gradle.properties
+            /xr-device-test/
+      - name: Verify policy and existing regressions
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e release/latest.txt
+          python3 test/xr_manifest_test.py
+          python3 test/xr_camera_policy_test.py
+          python3 test/xr_device_test_isolation.py
+          bash test/sim.sh
+      - name: Build and verify private-cache diagnostic APK
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export GRADLE_USER_HOME="$(mktemp -d "$RUNNER_TEMP/glass-xr-gradle.XXXXXX")"
+          trap 'rm -rf "$GRADLE_USER_HOME" build' EXIT
+          gradle --no-daemon --console=plain assembleDebug
+          APK="$(find build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -f "$APK"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/apksigner" verify --verbose --print-certs --min-sdk-version 31 "$APK"
+          "$BT/zipalign" -c -p 4 "$APK"
+          "$BT/aapt2" dump badging "$APK" > "$RUNNER_TEMP/xr-badging.txt"
+          "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml > "$RUNNER_TEMP/xr-manifest.txt"
+          grep -F "package: name='kr.glassai.xrtest'" "$RUNNER_TEMP/xr-badging.txt"
+          grep -F "application-label:'Glass AI XR Test'" "$RUNNER_TEMP/xr-badging.txt"
+          grep -F 'android.hardware.display.category.XR_PROJECTED' "$RUNNER_TEMP/xr-manifest.txt"
+          grep -F 'android.intent.category.XR_PROJECTED_LAUNCHER' "$RUNNER_TEMP/xr-manifest.txt"
+          grep -F "uses-permission: name='android.permission.CAMERA'" "$RUNNER_TEMP/xr-badging.txt"
+          if grep -E 'android.permission.(INTERNET|RECORD_AUDIO|READ_MEDIA|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION|RECEIVE_BOOT_COMPLETED|BIND_ACCESSIBILITY_SERVICE)' "$RUNNER_TEMP/xr-manifest.txt"; then exit 1; fi
+          if grep -E 'kr.glassai.app.(Updater|UpdateJob|DotCallService|MainActivity|ShareProvider|AutoAsk)' "$RUNNER_TEMP/xr-manifest.txt"; then exit 1; fi
+          unzip -p "$APK" classes.dex > "$RUNNER_TEMP/xr-dex"
+          if strings "$RUNNER_TEMP/xr-dex" | grep -E 'hasCustomCameraSupport|https://raw.githubusercontent.com/KANG77556/glass-ai'; then exit 1; fi
+          mkdir -p "$RUNNER_TEMP/xr-delivery"
+          cp "$APK" "$RUNNER_TEMP/xr-delivery/GlassAI-XR-Test.apk"
+          (cd "$RUNNER_TEMP/xr-delivery" && sha256sum GlassAI-XR-Test.apk > SHA256SUMS.txt && cat SHA256SUMS.txt && wc -c GlassAI-XR-Test.apk)
+      - name: Upload diagnostic APK only (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GlassAI-XR-Test
+          path: |
+            ${{ runner.temp }}/xr-delivery/GlassAI-XR-Test.apk
+            ${{ runner.temp }}/xr-delivery/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
