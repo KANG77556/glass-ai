@@ -22,6 +22,7 @@ jobs:
             /AndroidManifest.xml
             /res/
             /src/
+            /stubs/android/companion/virtual/VirtualDevice.java
             /test/
       - name: Test the XR manifest and synthetic JVM regression suite
         shell: bash
@@ -44,13 +45,17 @@ jobs:
           JAR="$ANDROID_HOME/platforms/android-36/android.jar"
           for tool in aapt2 d8 zipalign apksigner; do test -x "$BT/$tool"; done
           test -f "$JAR"
-          mkdir -p "$T/gen" "$T/classes" "$T/dex"
+          mkdir -p "$T/gen" "$T/classes" "$T/dex" "$T/stubs"
           "$BT/aapt2" compile --dir res -o "$T/res.zip"
           "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --java "$T/gen" -o "$T/raw.apk" "$T/res.zip"
           mapfile -d '' sources < <(find src "$T/gen" -name '*.java' -print0)
-          javac -encoding UTF-8 --release 8 -cp "$JAR" -d "$T/classes" "${sources[@]}"
+          # The project already compiles against this declaration via build.sh.
+          # It is compiler/classpath only; do not package the stub or change runtime behavior.
+          javac -encoding UTF-8 --release 8 -cp "$JAR" -d "$T/stubs" stubs/android/companion/virtual/VirtualDevice.java
+          javac -encoding UTF-8 --release 8 -cp "$T/stubs:$JAR" -d "$T/classes" "${sources[@]}"
+          test ! -e "$T/classes/android/companion/virtual/VirtualDevice.class"
           mapfile -d '' classes < <(find "$T/classes" -name '*.class' -print0)
-          "$BT/d8" --release --min-api 31 --lib "$JAR" --output "$T/dex" "${classes[@]}"
+          "$BT/d8" --release --min-api 31 --lib "$JAR" --classpath "$T/stubs" --output "$T/dex" "${classes[@]}"
           (cd "$T/dex" && zip -q -0 "$T/raw.apk" classes*.dex)
           "$BT/zipalign" -f -p 4 "$T/raw.apk" "$T/aligned.apk"
           # Locally generate a throwaway test certificate. Never access release signing material.
