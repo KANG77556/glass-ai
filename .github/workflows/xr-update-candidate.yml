@@ -1,0 +1,77 @@
+name: Glass AI existing-app update candidate verification
+'on':
+  push:
+    branches: ['dev/xr-update-candidate-081']
+    paths: ['.github/workflows/xr-update-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/dev/xr-update-candidate-081'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /AndroidManifest.xml
+            /src/
+            /res/
+            /test/
+            /settings.gradle
+            /build.gradle
+            /gradle.properties
+            /release/glass-ai-0.8.0.apk
+            /release/latest.txt
+            /scripts/sign-update-candidate.sh
+      - name: Verify source, regressions, released public certificate and candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'Tested source SHA: %s\n' "$GITHUB_SHA"
+          python3 test/xr_manifest_test.py
+          python3 test/xr_camera_policy_test.py
+          python3 test/xr_update_candidate_policy.py
+          bash test/sim.sh
+          bash -n scripts/sign-update-candidate.sh
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export GRADLE_USER_HOME="$(mktemp -d "$RUNNER_TEMP/glass-xr-gradle.XXXXXX")"
+          T="$(mktemp -d "$RUNNER_TEMP/glass-update.XXXXXX")"
+          trap 'rm -rf "$GRADLE_USER_HOME" "$T" build' EXIT
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          OLD=release/glass-ai-0.8.0.apk
+          test "$(sha256sum "$OLD" | cut -d' ' -f1)" = a5da2c15d794d571999a507858d1cce2013f6ecbaf3ff3ef89b62c43f9e38ee8
+          "$BT/apksigner" verify --print-certs --min-sdk-version 31 "$OLD"
+          "$BT/aapt2" dump badging "$OLD" > "$T/old.txt"
+          grep -F "package: name='kr.glassai.app' versionCode='10' versionName='0.8.0'" "$T/old.txt"
+          gradle --no-daemon --console=plain assembleRelease
+          APK="$(find build/outputs/apk/release -maxdepth 1 -name '*unsigned.apk' -print -quit)"
+          test -f "$APK"
+          "$BT/aapt2" dump badging "$APK" > "$T/new.txt"
+          "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml > "$T/manifest.txt"
+          grep -F "package: name='kr.glassai.app' versionCode='11' versionName='0.8.1'" "$T/new.txt"
+          grep -F "sdkVersion:'31'" "$T/new.txt"
+          grep -F "targetSdkVersion:'36'" "$T/new.txt"
+          grep -F 'android.hardware.display.category.XR_PROJECTED' "$T/manifest.txt"
+          grep -F 'android.intent.category.XR_PROJECTED_LAUNCHER' "$T/manifest.txt"
+          grep -F 'kr.glassai.app.share' "$T/manifest.txt"
+          grep -F 'kr.glassai.app.DotCallService' "$T/manifest.txt"
+          grep -F 'kr.glassai.app.Updater' "$T/manifest.txt"
+          grep -F 'kr.glassai.app.UpdateJob' "$T/manifest.txt"
+          "$BT/zipalign" -c -p 4 "$APK"
+          test "$(wc -c < "$APK")" -lt 20971520
+          mkdir "$T/fixture" "$T/classes"
+          cp "$APK" "$T/fixture/glass-ai-0.8.1.apk"
+          hash="$(sha256sum "$APK" | cut -d' ' -f1)"
+          printf 'Unsigned candidate size: '; wc -c < "$APK"
+          printf 'Unsigned candidate SHA-256: %s\n' "$hash"
+          printf 'versionCode=11\nversionName=0.8.1\nnotes=unsigned test fixture only\nsha256=%s\n' "$hash" > "$T/fixture/latest.txt"
+          javac -encoding UTF-8 -d "$T/classes" src/kr/glassai/app/UpdateFeed.java test/FeedTest.java
+          java -cp "$T/classes" kr.glassai.app.FeedTest release
+          java -cp "$T/classes" kr.glassai.app.FeedTest "$T/fixture"
+          test "$(sha256sum "$OLD" | cut -d' ' -f1)" = a5da2c15d794d571999a507858d1cce2013f6ecbaf3ff3ef89b62c43f9e38ee8
+          test "$(grep '^versionCode=' release/latest.txt)" = versionCode=10
+          echo 'Unsigned staging verification only. No signing secret, deployment, artifact, release or feed change.'
