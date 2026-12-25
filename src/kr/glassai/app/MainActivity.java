@@ -26,6 +26,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -46,7 +47,6 @@ public class MainActivity extends Activity {
     private static final int REQ_GLASSES = 4;
     private static final int REQ_AUTO = 5;
     private static final int REQ_MIC = 6;
-    private static final long RECENT_SECONDS = 60;
     private static final int MAX_PHOTOS = 10;
     /** 이 화면에서 사진을 기다리는 중. 자동 질문과 겹쳐 두 번 보내지 않게 한다. */
     static volatile boolean collecting;
@@ -59,6 +59,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private String pending;
     private AlertDialog waiting;
+    private AlertDialog photoReview;
+    private boolean foreground;
     private PhotoWatch watch;
     private Glasses.Shot shot;
     private List<Uri> pages;
@@ -158,18 +160,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        foreground = true;
         Updater.visible++;
         audio.registerAudioDeviceCallback(devices, handler);
     }
 
     @Override
     protected void onStop() {
+        foreground = false;
         Updater.visible--;
-        if (shot != null) {
-            shot.cancel();
-            shot = null;
-            if (waiting != null) waiting.setMessage("촬영이 중단되었습니다. 다시 촬영하거나 사진을 고르세요.");
-        }
+        closeWaiting();
+        if (photoReview != null) photoReview.dismiss();
         audio.unregisterAudioDeviceCallback(devices);
         super.onStop();
     }
@@ -259,7 +260,7 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("끝까지 자동으로 할까요?")
-                .setMessage("촬영을 직접 요청하면 사진을 AI로 넘겨 전송까지 합니다.\n\n"
+                .setMessage("사진을 확인한 뒤 AI 앱으로 넘기고 전송까지 합니다.\n\n"
                         + "보내기 전에 확인하는 화면이 없으니, 다른 사람이나 학생 정보가 찍히지 않게 주의하세요.")
                 .setPositiveButton("자동으로", (d, w) -> {
                     acceptAuto();
@@ -288,7 +289,7 @@ public class MainActivity extends Activity {
     }
 
     private void askPhoto() {
-        if (watch != null || pages != null || missingApp() || offerAuto()) return;
+        if (photoReview != null || watch != null || pages != null || missingApp() || offerAuto()) return;
         Glasses glasses = Glasses.find(this);
         if (glasses == null && !granted(photoPermission()) && !store.flag("photosAsked")) {
             store.flag("photosAsked", true);
@@ -304,12 +305,6 @@ public class MainActivity extends Activity {
             return;
         }
         long[] newest = newestPhoto(this);
-        // 방금 글라스 버튼으로 찍은 사진이 있으면 그것을 보낸다.
-        if (newest != null && System.currentTimeMillis() / 1000 - newest[1] <= RECENT_SECONDS
-                && newest[0] != store.number("lastSent", -1)) {
-            sendOne(newest[0]);
-            return;
-        }
         showWaiting(new PhotoWatch(System.currentTimeMillis(), newest == null ? -1 : newest[0]));
     }
 
@@ -337,17 +332,20 @@ public class MainActivity extends Activity {
     private void shotDone(Uri photo, String reason) {
         shot = null;
         store.note("camera", photo != null ? "촬영 성공" : reason);
-        if (watch == null) return;
+        if (watch == null || !foreground) {
+            if (photo != null) discardReviewPhoto(photo);
+            return;
+        }
         if (photo != null) {
             closeWaiting();
-            send(Collections.singletonList(photo));
+            reviewPhoto(photo, -1, true);
         } else if (!granted(photoPermission())) {
             waiting.setTitle("자동 촬영이 되지 않았습니다");
             waiting.setMessage("글라스 버튼으로 찍은 뒤 '사진 고르기'를 누르세요.");
         } else {
             waiting.setTitle("글라스 버튼으로 찍어 주세요");
-            waiting.setMessage("자동 촬영이 되지 않았습니다. 글라스 버튼으로 찍으면 사진이 도착하는 대로 "
-                    + ai.appName() + "로 넘깁니다.");
+            waiting.setMessage("자동 촬영이 되지 않았습니다. 글라스 버튼으로 찍으면 사진을 확인한 뒤 "
+                    + ai.appName() + "로 넘길 수 있습니다.");
         }
     }
 
@@ -364,7 +362,7 @@ public class MainActivity extends Activity {
         Glasses g = Glasses.find(this);
         AlertDialog.Builder box = new AlertDialog.Builder(this)
                 .setTitle("글라스로 사진을 찍으세요")
-                .setMessage(shootHint(g) + "\n\n사진이 도착하면 " + ai.appName() + "로 자동으로 넘깁니다.")
+                .setMessage(shootHint(g) + "\n\n사진을 확인하고 보내기를 눌러야 " + ai.appName() + "로 넘깁니다.")
                 .setPositiveButton("사진 고르기", (d, b) -> {
                     closeWaiting();
                     pick();
@@ -376,7 +374,7 @@ public class MainActivity extends Activity {
         } else if (last != null) {
             box.setNeutralButton("마지막 사진", (d, b) -> {
                 closeWaiting();
-                sendOne(last[0]);
+                reviewPhoto(photoUri(last[0]), last[0], false);
             });
         }
         waiting = box.show();
@@ -396,7 +394,7 @@ public class MainActivity extends Activity {
             return;
         }
         closeWaiting();
-        if (state == PhotoWatch.READY) sendOne(newest[0]);
+        if (state == PhotoWatch.READY) reviewPhoto(photoUri(newest[0]), newest[0], false);
         else toast("새 사진이 도착하지 않았습니다. 삼성 글라스 앱에서 '사진 바로 가져오기'를 켰는지 확인하세요.");
     }
 
@@ -437,6 +435,46 @@ public class MainActivity extends Activity {
         } catch (RuntimeException e) {
             toast("사진 선택 화면을 열지 못했습니다.");
         }
+    }
+
+    /** 직접 촬영/도착 사진은 미리보기에서 확인할 때까지 외부 AI에 넘기지 않는다. */
+    private void reviewPhoto(Uri photo, long id, boolean ownedCapture) {
+        if (!foreground || isFinishing() || photoReview != null) {
+            if (ownedCapture) discardReviewPhoto(photo);
+            return;
+        }
+        ImageView preview = new ImageView(this);
+        preview.setAdjustViewBounds(true);
+        preview.setMaxHeight(ui.dp(320));
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        try { preview.setImageURI(photo); } catch (RuntimeException ignored) {}
+        if (preview.getDrawable() == null) {
+            if (ownedCapture) discardReviewPhoto(photo);
+            toast("사진 미리보기를 열지 못했습니다. 보내지 않았습니다.");
+            return;
+        }
+        final boolean[] approved = {false};
+        collecting = true;
+        photoReview = new AlertDialog.Builder(this)
+                .setTitle("사진 확인 후 " + ai.appName() + "에 보내기")
+                .setView(preview)
+                .setNegativeButton("취소", null)
+                .setPositiveButton("보내기", (d, w) -> {
+                    if (!foreground) return;
+                    approved[0] = true;
+                    if (id >= 0) store.saveNumber("lastSent", id);
+                    send(Collections.singletonList(photo));
+                }).create();
+        photoReview.setOnDismissListener(d -> {
+            photoReview = null;
+            collecting = false;
+            if (!approved[0] && ownedCapture) discardReviewPhoto(photo);
+        });
+        photoReview.show();
+    }
+
+    private void discardReviewPhoto(Uri photo) {
+        try { getContentResolver().delete(photo, null, null); } catch (RuntimeException ignored) {}
     }
 
     private void sendOne(long id) {
