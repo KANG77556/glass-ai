@@ -6,18 +6,18 @@ android {
     namespace 'kr.glassai.app'
     compileSdk 36
     defaultConfig {
-        applicationId 'kr.glassai.app'
+        applicationId 'kr.glassai.xrtest'
         minSdk 31
         targetSdk 36
-        versionCode 10
-        versionName '0.8.0'
+        versionCode 1
+        versionName '0.1-xr-test'
     }
     sourceSets {
         main {
-            manifest.srcFile 'AndroidManifest.xml'
-            java.srcDirs = ['src']
-            kotlin.srcDirs = ['src']
-            res.srcDirs = ['res']
+            manifest.srcFile 'xr-device-test/AndroidManifest.xml'
+            java.srcDirs = ['xr-device-test/src']
+            kotlin.srcDirs = ['xr-device-test/src']
+            res.srcDirs = []
         }
     }
     compileOptions {
