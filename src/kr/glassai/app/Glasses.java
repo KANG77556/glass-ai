@@ -2,8 +2,8 @@ package kr.glassai.app;
 
 import android.Manifest;
 import android.app.Activity;
-import android.companion.virtual.VirtualDevice;
-import android.companion.virtual.VirtualDeviceManager;
+import androidx.xr.projected.ProjectedContext;
+import kotlinx.coroutines.Job;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -27,7 +27,7 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 
-/** 글라스는 'ProjectionDevice'로 시작하는 가상 장치로 폰에 연결된다. */
+/** 공식 Jetpack XR의 projected context에서만 단일 JPEG 촬영을 한다. */
 final class Glasses {
     interface Result {
         /** 성공하면 photo, 실패하면 reason만 채워진다. */
@@ -37,46 +37,51 @@ final class Glasses {
     private static final long LIMIT_MS = 10_000;
     private static final int MAX_PIXELS = 3_200_000;
 
+    final Context host;
     final Context context;
     final int deviceId;
     final boolean hasCamera;
 
-    private Glasses(Context context, int deviceId, boolean hasCamera) {
+    private Glasses(Context host, Context context, int deviceId, boolean hasCamera) {
+        this.host = host;
         this.context = context;
         this.deviceId = deviceId;
         this.hasCamera = hasCamera;
     }
 
-    /** 연결된 글라스가 없으면 null. */
+    /** API36 이상에서 공식 XR SDK로 찾은 projected context만 허용한다. */
     static Glasses find(Context c) {
-        if (Build.VERSION.SDK_INT < 35) return null;
+        if (Build.VERSION.SDK_INT < 36) return null;
         try {
-            VirtualDeviceManager m = (VirtualDeviceManager) c.getSystemService("virtualdevice");
-            if (m == null) return null;
-            for (VirtualDevice d : m.getVirtualDevices()) {
-                if (d.getName() == null || !d.getName().startsWith("ProjectionDevice")) continue;
-                Context g = (Context) Context.class.getMethod("createDeviceContext", int.class)
-                        .invoke(c, d.getDeviceId());
-                // 이 확인이 없으면 글라스 대신 폰 카메라로 찍힐 수 있다.
-                return new Glasses(g, d.getDeviceId(), d.hasCustomCameraSupport());
-            }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            // 이 기능이 없는 폰
+            Context g = ProjectedContext.createProjectedDeviceContext(c);
+            if (!ProjectedContext.isProjectedDeviceContext(g)
+                    || g.getDeviceId() == Context.DEVICE_ID_DEFAULT) return null;
+            return new Glasses(c, g, g.getDeviceId(), g.getSystemService(CameraManager.class) != null);
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
         }
-        return null;
+    }
+
+    private boolean current() {
+        Glasses current = find(host);
+        return current != null && current.deviceId == deviceId;
     }
 
     boolean allowed() {
-        return context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+        try {
+            return current() && context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+        } catch (RuntimeException | LinkageError ignored) {
+            return false;
+        }
     }
 
-    /** 글라스 카메라 권한은 폰과 따로 받는다. */
+    /** 휴대폰 카메라 권한과 별개인 기기 ID를 시스템 권한 창에 넘긴다. */
     boolean requestPermission(Activity a, int code) {
+        if (!current() || Build.VERSION.SDK_INT < 36) return false;
         try {
-            Activity.class.getMethod("requestPermissions", String[].class, int.class, int.class)
-                    .invoke(a, new String[]{Manifest.permission.CAMERA}, code, deviceId);
+            a.requestPermissions(new String[]{Manifest.permission.CAMERA}, code, deviceId);
             return true;
-        } catch (ReflectiveOperationException e) {
+        } catch (RuntimeException | LinkageError ignored) {
             return false;
         }
     }
@@ -91,11 +96,13 @@ final class Glasses {
     final class Shot {
         private final Handler handler;
         private final Result result;
-        private final CameraManager cameras =
-                (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+        private CameraManager cameras;
         private final Runnable timeout = () -> finish(null, "10초 안에 사진을 받지 못함");
         private final Runnable look = this::lookForCamera;
         private CameraDevice device;
+        private CameraCaptureSession session;
+        private Job connection;
+        private boolean started;
         private ImageReader reader;
         private boolean over;
 
@@ -106,7 +113,12 @@ final class Glasses {
 
         private void start() {
             handler.postDelayed(timeout, LIMIT_MS);
-            handler.post(look);
+            connection = XrConnectivity.observe(host, () -> {
+                if (over || started) return;
+                started = true;
+                if (!allowed()) finish(null, "글라스 카메라 권한 또는 연결 없음");
+                else handler.post(look);
+            }, () -> finish(null, "글라스 카메라 연결이 끊김"));
         }
 
         void cancel() {
@@ -116,33 +128,55 @@ final class Glasses {
 
         private void lookForCamera() {
             if (over) return;
+            if (!allowed()) {
+                finish(null, "글라스 카메라 권한 또는 연결 없음");
+                return;
+            }
             try {
+                if (cameras == null) cameras = context.getSystemService(CameraManager.class);
+                if (cameras == null) { finish(null, "글라스 카메라 사용 불가"); return; }
                 String[] ids = cameras.getCameraIdList();
                 // 글라스를 접거나 벗으면 카메라가 사라지므로 나타날 때까지 본다.
                 if (ids.length == 0) {
                     handler.postDelayed(look, 400);
                     return;
                 }
-                open(ids[0]);
+                for (String id : ids) {
+                    Integer facing = cameras.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
+                    if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
+                        open(id);
+                        return;
+                    }
+                }
+                finish(null, "글라스 후면 카메라 사용 불가");
             } catch (Exception e) {
                 finish(null, reason(e));
             }
         }
 
         private void open(String id) throws Exception {
+            if (!allowed()) {
+                finish(null, "글라스 카메라 권한 또는 연결 없음");
+                return;
+            }
             CameraCharacteristics info = cameras.getCameraCharacteristics(id);
             Size size = pick(info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP));
             Integer turn = info.get(CameraCharacteristics.SENSOR_ORIENTATION);
             reader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.JPEG, 2);
             reader.setOnImageAvailableListener(r -> {
-                Image image = r.acquireLatestImage();
-                if (image == null || over) return;
-                ByteBuffer b = image.getPlanes()[0].getBuffer();
-                byte[] jpeg = new byte[b.remaining()];
-                b.get(jpeg);
-                image.close();
+                if (over) return;
                 try {
-                    finish(save(jpeg), null);
+                    byte[] jpeg = null;
+                    try (Image image = r.acquireLatestImage()) {
+                        if (image == null) return;
+                        if (allowed()) {
+                            ByteBuffer b = image.getPlanes()[0].getBuffer();
+                            jpeg = new byte[b.remaining()];
+                            b.get(jpeg);
+                        }
+                    }
+                    if (jpeg == null || !allowed()) finish(null, "글라스 카메라 권한 또는 연결 없음");
+                    else finish(save(jpeg), null);
                 } catch (Exception e) {
                     finish(null, reason(e));
                 }
@@ -150,19 +184,22 @@ final class Glasses {
             cameras.openCamera(id, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(CameraDevice camera) {
+                    if (over) { camera.close(); return; }
                     device = camera;
-                    if (over) release();
+                    if (!allowed()) finish(null, "글라스 카메라 권한 또는 연결 없음");
                     else capture(turn == null ? 0 : turn);
                 }
 
                 @Override
                 public void onDisconnected(CameraDevice camera) {
+                    if (over) { camera.close(); return; }
                     device = camera;
                     finish(null, "글라스 카메라 연결이 끊김");
                 }
 
                 @Override
                 public void onError(CameraDevice camera, int error) {
+                    if (over) { camera.close(); return; }
                     device = camera;
                     finish(null, "글라스 카메라 오류 " + error);
                 }
@@ -175,7 +212,9 @@ final class Glasses {
                         new CameraCaptureSession.StateCallback() {
                             @Override
                             public void onConfigured(CameraCaptureSession session) {
-                                if (over) return;
+                                if (over) { session.close(); return; }
+                                Shot.this.session = session;
+                                if (!allowed()) { finish(null, "글라스 카메라 권한 또는 연결 없음"); return; }
                                 try {
                                     CaptureRequest.Builder q =
                                             device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
@@ -195,6 +234,7 @@ final class Glasses {
 
                             @Override
                             public void onConfigureFailed(CameraCaptureSession session) {
+                                session.close();
                                 finish(null, "촬영 설정 실패");
                             }
                         }, handler);
@@ -213,8 +253,15 @@ final class Glasses {
         private void release() {
             handler.removeCallbacks(timeout);
             handler.removeCallbacks(look);
+            if (connection != null) connection.cancel(null);
+            connection = null;
+            if (session != null) session.close();
+            session = null;
             if (device != null) device.close();
-            if (reader != null) reader.close();
+            if (reader != null) {
+                reader.setOnImageAvailableListener(null, null);
+                reader.close();
+            }
             device = null;
             reader = null;
         }
@@ -238,8 +285,7 @@ final class Glasses {
     }
 
     private static String reason(Exception e) {
-        String m = e.getMessage();
-        return e.getClass().getSimpleName() + (m == null ? "" : " " + m);
+        return "촬영 오류 (" + e.getClass().getSimpleName() + ")";
     }
 
     private Uri save(byte[] jpeg) throws Exception {
@@ -248,15 +294,22 @@ final class Glasses {
         v.put("mime_type", "image/jpeg");
         v.put("relative_path", "Pictures/GlassAI");
         v.put("is_pending", 1);
-        android.content.ContentResolver r = context.getContentResolver();
+        android.content.ContentResolver r = host.getContentResolver();
         Uri uri = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
         if (uri == null) throw new IllegalStateException("사진 저장 공간을 열지 못함");
-        try (OutputStream out = r.openOutputStream(uri)) {
-            out.write(jpeg);
+        try {
+            try (OutputStream out = r.openOutputStream(uri)) {
+                if (out == null) throw new IllegalStateException("사진 저장 실패");
+                out.write(jpeg);
+            }
+            if (!allowed()) throw new IllegalStateException("글라스 연결 종료");
+            ContentValues ready = new ContentValues();
+            ready.put("is_pending", 0);
+            r.update(uri, ready, null, null);
+            return uri;
+        } catch (Exception e) {
+            r.delete(uri, null, null);
+            throw e;
         }
-        ContentValues ready = new ContentValues();
-        ready.put("is_pending", 0);
-        r.update(uri, ready, null, null);
-        return uri;
     }
 }
