@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="kr.glassai.app"
     android:versionCode="11"
     android:versionName="0.8.1">
     <!-- SDK levels are defined in build.gradle for AGP 9+ -->
@@ -13,12 +12,6 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- 자동 질문을 켜 둔 동안 화면이 꺼지지 않게 한다 -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- 업데이트 확인과 설치에만 쓴다 -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <queries>
@@ -75,7 +68,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|keyboard|keyboardHidden|uiMode"
             android:excludeFromRecents="true"
             android:exported="false"
-            android:taskAffinity="kr.glassai.app.listen"
+            android:taskAffinity="kr.glassai.next.listen"
             android:theme="@style/Listen" />
         <!-- 글라스에서 음성으로 여는 화면(시험 기능) -->
         <activity
@@ -83,7 +76,7 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:requiredDisplayCategory="android.hardware.display.category.XR_PROJECTED"
-            android:taskAffinity="kr.glassai.app.glass">
+            android:taskAffinity="kr.glassai.next.glass">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.XR_PROJECTED_LAUNCHER" />
@@ -111,20 +104,9 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
-        <service
-            android:name=".UpdateJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
-        <receiver
-            android:name=".Updater"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
         <provider
             android:name=".ShareProvider"
-            android:authorities="kr.glassai.app.share"
+            android:authorities="kr.glassai.next.share"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>

@@ -133,14 +133,8 @@ public class SettingsActivity extends Activity {
         row("질문 바꾸기", "수업이나 업무에 맞는 질문으로 고칩니다", "", this::pickQuestion);
 
         head("업데이트");
-        boolean auto = Updater.enabled(this);
-        row("자동 업데이트", "앱을 쓰지 않을 때 새 버전을 설치합니다",
-                !auto ? "꺼짐" : Updater.allowed(this) ? "켜짐" : "허용 필요", this::toggleUpdate);
-        String ready = Updater.ready(this);
-        row(ready == null ? "지금 확인" : "새 버전 " + ready + " 설치",
-                !Updater.message.isEmpty() ? Updater.message
-                        : ready != null && !store.note("updateNotes").isEmpty() ? store.note("updateNotes")
-                        : "지금 버전 " + Report.version(this), "", this::updateNow);
+        row("Next 업데이트", "기존 앱과 별도의 서명 경로를 사용합니다. 현재 자동 업데이트는 비활성화되어 있습니다.",
+                Report.version(this), () -> toast("Next 전용 업데이트 주소가 준비되면 안내합니다."));
 
         head("문제 해결");
         row("점검 도우미", "글라스 연결부터 답 읽기까지 차례로 시험합니다", "",

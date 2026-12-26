@@ -88,6 +88,13 @@ public class DotCallService extends AccessibilityService {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            if (LegacyGuard.active(DotCallService.this)) {
+                active = false;
+                watching = null;
+                AutoAsk.detach();
+                tell(null, "기존 글라스 AI 자동 통화를 먼저 끄세요.");
+                return;
+            }
             boolean again;
             try {
                 again = watching != null ? watch() : step();
@@ -106,13 +113,13 @@ public class DotCallService extends AccessibilityService {
     }
 
     static boolean isOn() {
-        return instance != null;
+        return instance != null && !LegacyGuard.active(instance);
     }
 
     /** 앱을 연 직후에 부른다. 권한이 꺼져 있으면 아무 일도 하지 않는다. */
     static void press(int kind, Ai ai) {
         DotCallService s = instance;
-        if (s == null) return;
+        if (s == null || LegacyGuard.active(s)) return;
         Speaker.stop();
         s.tell(null, "다른 일을 시작함");
         s.readNext = false;
@@ -123,7 +130,7 @@ public class DotCallService extends AccessibilityService {
     static void afterShare(Ai ai, String question, boolean send, boolean aloud, Heard heard) {
         DotCallService s = instance;
         boolean read = aloud || heard != null;
-        if (s == null || (!send && !read)) return;
+        if (s == null || LegacyGuard.active(s) || (!send && !read)) return;
         s.tell(null, "다른 일을 시작함");
         s.heard = heard;
         s.aloud = aloud;
@@ -138,7 +145,7 @@ public class DotCallService extends AccessibilityService {
     /** 열려 있는 대화의 입력창에 질문을 넣고 전송한 뒤 답을 읽는다. */
     static void followUp(Ai ai, String question, Heard heard) {
         afterShare(ai, question, true, true, heard);
-        if (instance != null) instance.typing = question;
+        if (isOn()) instance.typing = question;
         else heard.done(null, "자동 누르기 권한이 필요함");
     }
 
@@ -155,7 +162,7 @@ public class DotCallService extends AccessibilityService {
     }
 
     static void attachAuto() {
-        if (instance != null) AutoAsk.attach(instance);
+        if (isOn()) AutoAsk.attach(instance);
     }
 
     private void begin(int kind, Ai ai) {
@@ -178,7 +185,7 @@ public class DotCallService extends AccessibilityService {
     /** 가르치기: 최대 2분 동안 해당 앱의 버튼 이름만 모은다. */
     static void teach(String pkg) {
         DotCallService s = instance;
-        if (s == null) return;
+        if (s == null || LegacyGuard.active(s)) return;
         s.tell(null, "다른 일을 시작함");
         s.handler.removeCallbacks(s.tick);
         s.watching = pkg;
@@ -470,7 +477,7 @@ public class DotCallService extends AccessibilityService {
     }
 
     private static void add(List<Item> out, CharSequence s, AccessibilityNodeInfo node, boolean described) {
-        if (s == null) return;
+        if (s == null || LegacyGuard.active(s)) return;
         String label = s.toString().trim().toLowerCase(Locale.ROOT);
         if (!label.isEmpty() && label.length() <= 24) out.add(new Item(label, node, described));
     }
@@ -518,7 +525,7 @@ public class DotCallService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
-        AutoAsk.attach(this);
+        if (!LegacyGuard.active(this)) AutoAsk.attach(this);
     }
 
     @Override

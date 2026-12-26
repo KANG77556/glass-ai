@@ -40,8 +40,8 @@ import java.util.function.IntConsumer;
 
 /** 1안 '버튼 하나' 화면. 글라스 소리는 각 공식 앱이 블루투스로 주고받는다. */
 public class MainActivity extends Activity {
-    static final String TALK = "kr.glassai.app.TALK";
-    static final String ASK = "kr.glassai.app.ASK";
+    static final String TALK = "kr.glassai.next.TALK";
+    static final String ASK = "kr.glassai.next.ASK";
     private static final int REQ_PHOTOS = 1;
     private static final int REQ_PICK = 2;
     private static final int REQ_GLASSES = 4;
@@ -474,7 +474,7 @@ public class MainActivity extends Activity {
     }
 
     private void discardReviewPhoto(Uri photo) {
-        try { getContentResolver().delete(photo, null, null); } catch (RuntimeException ignored) {}
+        ShareProvider.discardOwned(this, photo);
     }
 
     private void sendOne(long id) {

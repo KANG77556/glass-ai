@@ -13,7 +13,7 @@ class UpdateCandidatePolicy(unittest.TestCase):
         self.assertIn("reviewPhoto(",watch)
     def test_update_identity(self):
         s=Path("build.gradle").read_text()
-        self.assertIn("applicationId 'kr.glassai.app'",s)
+        self.assertIn("applicationId 'kr.glassai.next'",s)
         self.assertIn("versionCode 11",s)
         self.assertIn("versionName '0.8.1'",s)
         self.assertIn("minSdk 31",s)

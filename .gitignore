@@ -3,3 +3,7 @@ tools/
 signing.p12
 signing-pass.txt
 ci/fake/out/
+
+.local-gradle-next/
+*.p12
+

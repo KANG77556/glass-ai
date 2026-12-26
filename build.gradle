@@ -6,7 +6,7 @@ android {
     namespace 'kr.glassai.app'
     compileSdk 36
     defaultConfig {
-        applicationId 'kr.glassai.app'
+        applicationId 'kr.glassai.next'
         minSdk 31
         targetSdk 36
         versionCode 11

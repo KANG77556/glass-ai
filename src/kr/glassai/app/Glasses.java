@@ -4,7 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import androidx.xr.projected.ProjectedContext;
 import kotlinx.coroutines.Job;
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
@@ -20,10 +19,11 @@ import android.media.ImageReader;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
-import android.provider.MediaStore;
 import android.util.Size;
 
 import java.io.OutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.util.Collections;
 
@@ -289,26 +289,13 @@ final class Glasses {
     }
 
     private Uri save(byte[] jpeg) throws Exception {
-        ContentValues v = new ContentValues();
-        v.put("_display_name", "GlassAI_" + System.currentTimeMillis() + ".jpg");
-        v.put("mime_type", "image/jpeg");
-        v.put("relative_path", "Pictures/GlassAI");
-        v.put("is_pending", 1);
-        android.content.ContentResolver r = host.getContentResolver();
-        Uri uri = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
-        if (uri == null) throw new IllegalStateException("사진 저장 공간을 열지 못함");
+        File file = ShareProvider.newFile(host);
         try {
-            try (OutputStream out = r.openOutputStream(uri)) {
-                if (out == null) throw new IllegalStateException("사진 저장 실패");
-                out.write(jpeg);
-            }
+            try (OutputStream out = new FileOutputStream(file)) { out.write(jpeg); }
             if (!allowed()) throw new IllegalStateException("글라스 연결 종료");
-            ContentValues ready = new ContentValues();
-            ready.put("is_pending", 0);
-            r.update(uri, ready, null, null);
-            return uri;
+            return ShareProvider.uri(file);
         } catch (Exception e) {
-            r.delete(uri, null, null);
+            file.delete();
             throw e;
         }
     }

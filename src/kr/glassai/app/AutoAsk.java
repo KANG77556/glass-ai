@@ -58,7 +58,7 @@ final class AutoAsk {
     /** 접근성 서비스가 켜질 때마다 부른다. 남은 시간이 있으면 이어서 한다. */
     static void attach(Context service) {
         detach();
-        if (until(service) == 0) return;
+        if (LegacyGuard.active(service) || until(service) == 0) return;
         running = new AutoAsk(service);
         running.start();
     }
@@ -104,6 +104,7 @@ final class AutoAsk {
     }
 
     private void tick() {
+        if (LegacyGuard.active(c)) { turnOff(c); return; }
         long[] newest = MainActivity.newestPhoto(c);
         if (newest == null || newest[0] == watch.baseline) return;
         if (MainActivity.collecting) { // 화면에서 직접 찍는 중이면 그쪽에 맡긴다.

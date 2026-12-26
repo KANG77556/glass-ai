@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut android:shortcutId="dot" android:enabled="true" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/s_dot">
-        <intent android:action="kr.glassai.app.TALK" android:targetPackage="kr.glassai.app" android:targetClass="kr.glassai.app.MainActivity">
+        <intent android:action="kr.glassai.next.TALK" android:targetPackage="kr.glassai.next" android:targetClass="kr.glassai.app.MainActivity">
             <extra android:name="ai" android:value="DOT" />
         </intent>
     </shortcut>
     <shortcut android:shortcutId="gpt" android:enabled="true" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/s_gpt">
-        <intent android:action="kr.glassai.app.TALK" android:targetPackage="kr.glassai.app" android:targetClass="kr.glassai.app.MainActivity">
+        <intent android:action="kr.glassai.next.TALK" android:targetPackage="kr.glassai.next" android:targetClass="kr.glassai.app.MainActivity">
             <extra android:name="ai" android:value="GPT" />
         </intent>
     </shortcut>
     <shortcut android:shortcutId="ask" android:enabled="true" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/s_ask">
-        <intent android:action="kr.glassai.app.ASK" android:targetPackage="kr.glassai.app" android:targetClass="kr.glassai.app.MainActivity">
+        <intent android:action="kr.glassai.next.ASK" android:targetPackage="kr.glassai.next" android:targetClass="kr.glassai.app.MainActivity">
         </intent>
     </shortcut>
 </shortcuts>
