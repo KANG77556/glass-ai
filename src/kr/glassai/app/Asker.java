@@ -69,7 +69,7 @@ final class Asker {
                 if (text == null) return;
                 if (record != null) History.answer(app, record, text);
                 if (follow && problem == null) Follow.listen(app, ai, record);
-            });
+            }, photos.size());
         } else if (way == Ai.FAILED && record != null) {
             History.delete(app, record);
         }

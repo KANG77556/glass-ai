@@ -37,6 +37,8 @@ final class Report {
                 .append(MainActivity.newestPhoto(c) != null ? "찾음" : "없음").append('\n');
         for (Ai a : Ai.values()) {
             s.append(a.title).append(": ").append(a.installed(c) ? "설치됨" : "없음").append('\n');
+            String stage = store.note("shareStage_" + a.name());
+            if (!stage.isEmpty()) s.append("  사진 연결: ").append(stage).append('\n');
         }
         s.append("읽어 주기: ").append(SettingsActivity.READ[(int) store.number("read", Speaker.GLASSES)]).append(", 결과: ")
                 .append(store.note("readResult").isEmpty() ? "없음" : store.note("readResult"))

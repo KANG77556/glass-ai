@@ -1,0 +1,9 @@
+# Glass AI Next 0.8.2 — provider handoff
+- Existing Next package kr.glassai.next, versionCode 12; same local signing certificate. Existing Glass AI v0.8.0 and both update feeds untouched.
+- Android ACTION_SEND is checked against an enabled, exported activity in the intended provider package. Launch acceptance is not proof of attachment or transmission.
+- For Claude and Gemini, Settings > AI 사진 연결 > provider 공유 방식 can be set to 직접 선택, which opens Android's share chooser without automation. If direct share or verified attachment fails, check the provider manually. Do not re-send a request without explicit user action.
+- Automatic photo sending requires the current target package, exact current question in editable composer, enough explicit attachment-removal indicators in that composer, and one visible enabled explicit send button stable for 2 seconds; uncertain UI requires manual sending. Learned aliases cannot select tabs, menus, voice, retry, etc. Each request makes at most one send click.
+- Known Android system overlays are tolerated for at most 3 seconds, with no click outside target; actual app departure cancels. Diagnostics record only stage labels (no photo, prompt, account or external app content).
+- Existing ChatGPT photo ask and direct XR camera passed on a real SM-F971N / Android17 in 0.8.1 user report. This stricter version may require manual send when the actual attachment marker is not exposed through accessibility. Claude/Gemini real success and voice launch are not verified.
+- Local synthetic tests only; next real-device test: use a new 4-digit synthetic card, one provider at a time, check visible image + prompt, allow/deny send manually when requested, verify answer, verify duplicate clicks zero, and verify real voice launch separately. Do not use personal/student photos.
+

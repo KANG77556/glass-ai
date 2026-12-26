@@ -61,16 +61,16 @@ final class Store {
 
     /** 사용자가 가르쳐 준 버튼 이름. 없으면 빈 글자. */
     String learned(int kind, Ai a) {
-        return p.getString(learnKey(kind, a), "");
+        String label = p.getString(learnKey(kind, a), "");
+        return kind == SEND && !DotCallService.safeSendLabel(label) ? "" : label;
     }
 
     void learn(int kind, Ai a, String label) {
-        p.edit().putString(learnKey(kind, a), label).apply();
+        p.edit().putString(learnKey(kind, a), kind == SEND && !DotCallService.safeSendLabel(label) ? "" : label).apply();
     }
 
     private static String learnKey(int kind, Ai a) {
-        // 전송 버튼은 앱마다 하나라서 닷과 ChatGPT가 함께 쓴다.
-        return kind == SEND ? "learnSend_" + a.pkg : "learnTalk_" + a.name();
+        return kind == SEND ? "learnSendSafe_" + a.name() : "learnTalk_" + a.name();
     }
 
     boolean flag(String key) {

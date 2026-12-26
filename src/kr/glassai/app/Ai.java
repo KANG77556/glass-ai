@@ -4,6 +4,8 @@ import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ResolveInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 
 import java.util.ArrayList;
@@ -77,8 +79,18 @@ enum Ai {
         ClipData clip = ClipData.newRawUri("photo", photos.get(0));
         for (int i = 1; i < photos.size(); i++) clip.addItem(new ClipData.Item(photos.get(i)));
         send.setClipData(clip);
-        if (start(c, new Intent(send).setPackage(pkg))) return DIRECT;
-        return start(c, Intent.createChooser(send, "사진을 보낼 앱")) ? CHOSEN : FAILED;
+        Store store = new Store(c);
+        Intent targeted = new Intent(send).setPackage(pkg);
+        ResolveInfo resolved = c.getPackageManager().resolveActivity(targeted, PackageManager.MATCH_DEFAULT_ONLY);
+        if (!store.flag("manualShare_" + name()) && resolved != null && resolved.activityInfo != null
+                && resolved.activityInfo.exported && resolved.activityInfo.enabled
+                && pkg.equals(resolved.activityInfo.packageName) && start(c, targeted)) {
+            store.note("shareStage_" + name(), "공식 공유 활동 실행 요청 수락 (첨부 미확인)");
+            return DIRECT;
+        }
+        // The user must choose a target; do not attach automatic accessibility monitoring.
+        store.note("shareStage_" + name(), "공유 대상 직접 선택 필요");
+        return start(c, Intent.createChooser(send, "사진을 보낼 앱을 직접 선택")) ? CHOSEN : FAILED;
     }
 
     void openStore(Context c) {

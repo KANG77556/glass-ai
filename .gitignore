@@ -8,3 +8,4 @@ ci/fake/out/
 *.p12
 
 .gradle/
+.kotlin/

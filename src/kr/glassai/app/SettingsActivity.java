@@ -132,6 +132,13 @@ public class SettingsActivity extends Activity {
         row("자동 질문 시간", "'찍으면 자동 질문'이 저절로 꺼지는 시간", AutoAsk.minutes(this) + "분", this::chooseMinutes);
         row("질문 바꾸기", "수업이나 업무에 맞는 질문으로 고칩니다", "", this::pickQuestion);
 
+        head("AI 사진 연결");
+        for (Ai provider : new Ai[]{Ai.CLAUDE, Ai.GEMINI}) {
+            String key = "manualShare_" + provider.name();
+            row(provider.appName() + " 공유 방식", "직접 연결이 실패하면 시스템 공유창에서 직접 선택하세요.",
+                    store.flag(key) ? "직접 선택" : "자동 연결", () -> { store.flag(key, !store.flag(key)); draw(); });
+        }
+
         head("업데이트");
         row("Next 업데이트", "기존 앱과 별도의 서명 경로를 사용합니다. 현재 자동 업데이트는 비활성화되어 있습니다.",
                 Report.version(this), () -> toast("Next 전용 업데이트 주소가 준비되면 안내합니다."));
@@ -225,6 +232,11 @@ public class SettingsActivity extends Activity {
     }
 
     private void chooseLabel(int i, List<String> found) {
+        if ((Integer) TEACH[i][0] == Store.SEND) {
+            List<String> allowed = new java.util.ArrayList<>();
+            for (String label : found) if (DotCallService.safeSendLabel(label)) allowed.add(label);
+            found = allowed;
+        }
         if (found.isEmpty()) {
             toast("버튼 이름을 찾지 못했습니다. 버튼이 보이는 화면에서 조금 더 기다려 주세요.");
             return;

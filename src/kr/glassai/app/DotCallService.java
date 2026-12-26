@@ -44,6 +44,13 @@ public class DotCallService extends AccessibilityService {
 
     /** 보낸 질문의 답이 나오기를 기다리는 단계. */
     private static final int READ = 2;
+    private static final long OVERLAY_GRACE_MS = 3_000;
+    private static final Set<String> SYSTEM_OVERLAYS = set("android", "com.android.systemui",
+            "com.android.permissioncontroller", "com.google.android.permissioncontroller");
+    private static final Set<String> ATTACHMENTS = set("remove image", "remove photo", "remove file",
+            "remove attachment", "delete image", "delete photo", "delete attachment",
+            "이미지 삭제", "사진 삭제", "첨부 삭제", "첨부파일 삭제", "첨부 파일 삭제", "파일 삭제");
+
 
     private static DotCallService instance;
     /** 실패했을 때 진단용으로 남기는 짧은 버튼 이름. */
@@ -58,6 +65,12 @@ public class DotCallService extends AccessibilityService {
     private String watching;
     private long startedAt;
     private long readySince;
+    private long overlaySince = -1;
+    private int expectedPhotos;
+    private boolean attachmentObserved;
+    private boolean submitted;
+    private String lastStage = "";
+    private AccessibilityNodeInfo readyButton;
     private boolean entered;
     private boolean tabClicked;
     private boolean active;
@@ -126,8 +139,20 @@ public class DotCallService extends AccessibilityService {
         s.begin(kind, ai);
     }
 
-    /** 사진을 넘긴 직후에 부른다. 전송 버튼을 누르고, 답이 나오면 소리로 읽거나 heard에 알린다. */
+    /** Photo handoff: automatic send needs confirmed prompt + attachment(s) + unique send. */
     static void afterShare(Ai ai, String question, boolean send, boolean aloud, Heard heard) {
+        afterShare(ai, question, send, aloud, heard, 1);
+    }
+
+    static void afterShare(Ai ai, String question, boolean send, boolean aloud, Heard heard, int photos) {
+        monitor(ai, question, send, aloud, heard, Math.max(1, photos));
+    }
+
+    static void afterTextShare(Ai ai, String question, boolean send, boolean aloud, Heard heard) {
+        monitor(ai, question, send, aloud, heard, 0);
+    }
+
+    private static void monitor(Ai ai, String question, boolean send, boolean aloud, Heard heard, int photos) {
         DotCallService s = instance;
         boolean read = aloud || heard != null;
         if (s == null || LegacyGuard.active(s) || (!send && !read)) return;
@@ -140,11 +165,13 @@ public class DotCallService extends AccessibilityService {
         s.before = new HashSet<>();
         s.answer = "";
         s.begin(send ? Store.SEND : READ, ai);
+        s.expectedPhotos = photos;
+        s.stage("앱 화면 확인 대기");
     }
 
     /** 열려 있는 대화의 입력창에 질문을 넣고 전송한 뒤 답을 읽는다. */
     static void followUp(Ai ai, String question, Heard heard) {
-        afterShare(ai, question, true, true, heard);
+        afterTextShare(ai, question, true, true, heard);
         if (isOn()) instance.typing = question;
         else heard.done(null, "자동 누르기 권한이 필요함");
     }
@@ -174,6 +201,12 @@ public class DotCallService extends AccessibilityService {
         s.watching = null;
         s.startedAt = SystemClock.elapsedRealtime();
         s.readySince = 0;
+        s.readyButton = null;
+        s.expectedPhotos = 0;
+        s.attachmentObserved = false;
+        s.submitted = false;
+        s.overlaySince = -1;
+        s.lastStage = "";
         s.entered = false;
         s.tabClicked = false;
         s.typing = null;
@@ -221,20 +254,34 @@ public class DotCallService extends AccessibilityService {
     private boolean step() {
         long elapsed = SystemClock.elapsedRealtime() - startedAt;
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        boolean inside = root != null && ai.pkg.equals(String.valueOf(root.getPackageName()));
-        // 사진은 올라가는 시간이 있어 조금 더 기다린다.
+        String foreground = root == null ? "" : String.valueOf(root.getPackageName());
+        boolean inside = root != null && ai.pkg.equals(foreground);
         if (elapsed >= (kind == READ ? 120_000 : typing != null ? 10_000 : kind == Store.SEND ? 30_000 : 18_000)) {
-            if (kind == READ && !answer.isEmpty()) found(); // 아주 긴 답은 나온 데까지 읽는다.
-            else if (inside) failed();
+            if (kind == READ && !answer.isEmpty()) found();
+            else if (inside && kind == Store.SEND && expectedPhotos > 0 && !attachmentObserved) {
+                manual("사진 첨부를 확인하지 못했습니다. 앱에서 사진과 질문을 확인하고 직접 전송하세요.", "첨부 확인 안 됨");
+            } else if (inside) failed();
+            else if (expectedPhotos > 0) manual("대상 앱 화면을 확인하지 못했습니다. 앱을 직접 열어 사진을 확인하세요.", "앱이 열리지 않음");
             else tell(null, "앱이 열리지 않음");
             return false;
         }
-        if (root == null) return true;
-        if (!inside) { // 도중에 앱에서 나가면 취소한다.
-            if (entered) tell(kind != READ || answer.isEmpty() ? null : answer, "도중에 앱에서 나감");
-            return !entered;
+        if (!inside) {
+            resetReady();
+            if (!entered) return true;
+            if (root == null || SYSTEM_OVERLAYS.contains(foreground)) {
+                if (overlaySince < 0) overlaySince = elapsed;
+                if (elapsed - overlaySince <= OVERLAY_GRACE_MS) {
+                    stage("시스템 화면 전환 대기");
+                    return true;
+                }
+            }
+            stage("대상 앱 이탈 - 중단");
+            tell(kind != READ || answer.isEmpty() ? null : answer, "도중에 앱에서 나감");
+            return false;
         }
+        if (!entered || overlaySince >= 0) stage("대상 앱 화면 확인");
         entered = true;
+        overlaySince = -1;
 
         List<Item> items = scan(root);
         if (kind == READ) return listen(root, items);
@@ -250,17 +297,47 @@ public class DotCallService extends AccessibilityService {
         AccessibilityNodeInfo mine = only(items, learned.isEmpty() ? set() : set(learned), false);
 
         if (kind == Store.SEND) {
-            AccessibilityNodeInfo send = mine != null ? mine : only(items, SEND, true);
-            if (send == null) {
-                readySince = 0;
+            // A taught label is not evidence of a send button. Match one exact explicit send.
+            AccessibilityNodeInfo send = only(items, SEND, false);
+            if (send == null || submitted) {
+                resetReady();
+                return !submitted;
+            }
+            if (typed) {
+                AccessibilityNodeInfo draft = inputBox(root, null);
+                if (draft == null || draft.getText() == null || !plain(draft.getText()).equals(question)) {
+                    resetReady();
+                    return true;
+                }
+            }
+            if (expectedPhotos > 0) {
+                AccessibilityNodeInfo box = inputBox(root, null);
+                attachmentObserved = box != null && box.getText() != null && plain(box.getText()).equals(question)
+                        && photoComposerReady(root, box, send, expectedPhotos);
+                if (!attachmentObserved) {
+                    resetReady();
+                    stage("첨부 또는 입력창 확인 대기");
+                    return true;
+                }
+                stage("첨부와 질문 확인 - 전송 버튼 확인");
+            }
+            if (readyButton == null || !readyButton.equals(send)) {
+                readyButton = send;
+                readySince = elapsed;
                 return true;
             }
-            // 사진이 붙기 전에 질문만 먼저 보내지 않도록 버튼이 잠시 유지되는지 본다.
-            if (readySince == 0) readySince = elapsed;
             if (elapsed - readySince < (typed ? 600 : 2_000)) return true;
             Set<String> old = new HashSet<>();
             for (Line l : lines(root)) old.add(l.text);
-            if (finish(send) || !readNext || !lastLabels.isEmpty()) return false;
+            // At most one click, even when the target subsequently disappears.
+            submitted = true;
+            if (!click(send)) {
+                failed();
+                return false;
+            }
+            lastLabels = "";
+            stage("전송 버튼 1회 클릭 - 답변 확인 대기");
+            if (!readNext) return false;
             readNext = false;
             before = old;
             asked = true;
@@ -292,6 +369,60 @@ public class DotCallService extends AccessibilityService {
             click(tab);
         }
         return true;
+    }
+
+    static boolean safeSendLabel(String label) {
+        return label != null && SEND.contains(label.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private void resetReady() {
+        readySince = 0;
+        readyButton = null;
+    }
+
+    private void stage(String stage) {
+        if (ai != null && !stage.equals(lastStage)) {
+            lastStage = stage;
+            new Store(this).note("shareStage_" + ai.name(), stage);
+        }
+    }
+
+    private void manual(String message, String problem) {
+        stage(problem);
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        tell(null, problem);
+    }
+
+    /** Only an attachment indicator inside the prompt composer counts, never history or generic add buttons. */
+    private static boolean photoComposerReady(AccessibilityNodeInfo root, AccessibilityNodeInfo box,
+                                               AccessibilityNodeInfo send, int count) {
+        AccessibilityNodeInfo ancestor = box.getParent();
+        for (int depth = 0; depth < 4 && ancestor != null && !ancestor.equals(root); depth++) {
+            if (containsNode(ancestor, send)) {
+                Set<AccessibilityNodeInfo> markers = new HashSet<>();
+                for (Item item : scan(ancestor)) if (item.described && ATTACHMENTS.contains(item.label)) {
+                    AccessibilityNodeInfo target = clickable(item.node);
+                    if (target != null) markers.add(target);
+                }
+                if (markers.size() >= count) return true;
+            }
+            ancestor = ancestor.getParent();
+        }
+        return false;
+    }
+
+    private static boolean containsNode(AccessibilityNodeInfo root, AccessibilityNodeInfo wanted) {
+        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int n = 0; n < 600 && !queue.isEmpty(); n++) {
+            AccessibilityNodeInfo node = queue.poll();
+            if (node.equals(wanted)) return true;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) queue.add(child);
+            }
+        }
+        return false;
     }
 
     private boolean finish(AccessibilityNodeInfo node) {
@@ -342,6 +473,7 @@ public class DotCallService extends AccessibilityService {
         answer = "";
         Log.i("GlassAI", "read " + text.length());
         new Store(this).note("readResult", text.length() + "자 찾음");
+        stage("답변 확인 완료");
         if (aloud) Speaker.say(this, text);
         tell(text, null);
     }
@@ -447,6 +579,7 @@ public class DotCallService extends AccessibilityService {
             return;
         }
         String what = kind == Store.SEND ? "전송 버튼" : ai == Ai.DOT ? "통화 버튼" : "음성 버튼";
+        stage(what + " 확인 안 됨");
         Toast.makeText(this, what + "을 찾지 못했습니다. 직접 누른 뒤 글라스 AI 설정에서 버튼을 가르쳐 주세요.",
                 Toast.LENGTH_LONG).show();
         tell(null, what + "을 찾지 못함");
@@ -519,7 +652,7 @@ public class DotCallService extends AccessibilityService {
 
     private static boolean click(AccessibilityNodeInfo node) {
         AccessibilityNodeInfo target = clickable(node);
-        return target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        return target != null && target.isVisibleToUser() && target.isEnabled() && target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
 
     @Override
