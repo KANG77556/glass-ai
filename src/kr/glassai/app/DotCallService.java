@@ -70,6 +70,7 @@ public class DotCallService extends AccessibilityService {
     private boolean attachmentObserved;
     private boolean submitted;
     private String lastStage = "";
+    private String lastGate = "";
     private AccessibilityNodeInfo readyButton;
     private boolean entered;
     private boolean tabClicked;
@@ -167,6 +168,7 @@ public class DotCallService extends AccessibilityService {
         s.begin(send ? Store.SEND : READ, ai);
         s.expectedPhotos = photos;
         s.stage("앱 화면 확인 대기");
+        s.gate("대상 화면 확인 대기");
     }
 
     /** 열려 있는 대화의 입력창에 질문을 넣고 전송한 뒤 답을 읽는다. */
@@ -207,6 +209,7 @@ public class DotCallService extends AccessibilityService {
         s.submitted = false;
         s.overlaySince = -1;
         s.lastStage = "";
+        s.lastGate = "";
         s.entered = false;
         s.tabClicked = false;
         s.typing = null;
@@ -299,27 +302,36 @@ public class DotCallService extends AccessibilityService {
         if (kind == Store.SEND) {
             // A taught label is not evidence of a send button. Match one exact explicit send.
             AccessibilityNodeInfo send = only(items, SEND, false);
-            if (send == null || submitted) {
-                resetReady();
-                return !submitted;
-            }
-            if (typed) {
+            if (submitted) return false;
+            if (expectedPhotos > 0) {
+                AccessibilityNodeInfo box = inputBox(root, null);
+                boolean questionMatches = box != null && box.getText() != null
+                        && photoQuestionMatches(box.getText(), question);
+                int proof = send == null || box == null ? 0 : photoComposerReady(root, box, send, expectedPhotos);
+                int edits = editableCount(root);
+                int sendCount = exactButtonCount(items, SEND);
+                int markers = exactButtonCount(items, ATTACHMENTS);
+                attachmentObserved = questionMatches && proof > 0;
+                gate("대상=확인, 입력창=" + edits + ", 질문=" + (box == null ? "없음" : questionMatches ? "일치" : "불일치")
+                        + ", 첨부표식=" + markers + "/" + expectedPhotos
+                        + ", 위치=" + (proof == 1 ? "구조확인" : proof == 2 ? "인접확인" : "미확인")
+                        + ", 전송버튼=" + sendCount);
+                if (!attachmentObserved || sendCount != 1) {
+                    resetReady();
+                    stage("첨부·질문·전송 버튼 확인 대기");
+                    return true;
+                }
+                stage("첨부와 질문 확인 - 전송 버튼 확인");
+            } else if (typed) {
                 AccessibilityNodeInfo draft = inputBox(root, null);
                 if (draft == null || draft.getText() == null || !plain(draft.getText()).equals(question)) {
                     resetReady();
                     return true;
                 }
             }
-            if (expectedPhotos > 0) {
-                AccessibilityNodeInfo box = inputBox(root, null);
-                attachmentObserved = box != null && box.getText() != null && plain(box.getText()).equals(question)
-                        && photoComposerReady(root, box, send, expectedPhotos);
-                if (!attachmentObserved) {
-                    resetReady();
-                    stage("첨부 또는 입력창 확인 대기");
-                    return true;
-                }
-                stage("첨부와 질문 확인 - 전송 버튼 확인");
+            if (send == null) {
+                resetReady();
+                return true;
             }
             if (readyButton == null || !readyButton.equals(send)) {
                 readyButton = send;
@@ -393,22 +405,79 @@ public class DotCallService extends AccessibilityService {
         tell(null, problem);
     }
 
-    /** Only an attachment indicator inside the prompt composer counts, never history or generic add buttons. */
-    private static boolean photoComposerReady(AccessibilityNodeInfo root, AccessibilityNodeInfo box,
-                                               AccessibilityNodeInfo send, int count) {
+    private void gate(String info) {
+        if (ai != null && !info.equals(lastGate)) {
+            lastGate = info;
+            new Store(this).note("sendGate_" + ai.name(), info);
+        }
+    }
+
+    /** U+FFFC is a platform inline object placeholder, never a text prompt character. */
+    private static boolean photoQuestionMatches(CharSequence actual, String expected) {
+        return plain(actual.toString().replace("\uFFFC", "")).equals(expected);
+    }
+
+    private static int exactButtonCount(List<Item> items, Set<String> labels) {
+        Set<AccessibilityNodeInfo> unique = new HashSet<>();
+        for (Item item : items) if (labels.contains(item.label)) {
+            AccessibilityNodeInfo target = clickable(item.node);
+            if (target != null && target.isVisibleToUser() && target.isEnabled()) unique.add(target);
+        }
+        return unique.size();
+    }
+
+    private static int editableCount(AccessibilityNodeInfo root) {
+        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        queue.add(root);
+        int count = 0;
+        for (int n = 0; n < 600 && !queue.isEmpty(); n++) {
+            AccessibilityNodeInfo node = queue.poll();
+            if (node.isEditable() && node.isVisibleToUser() && node.isEnabled()) count++;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) queue.add(child);
+            }
+        }
+        return count;
+    }
+
+    /** 1 = nested composer, 2 = flat composer with exact local semantics, 0 = unverified. */
+    private static int photoComposerReady(AccessibilityNodeInfo root, AccessibilityNodeInfo box,
+                                           AccessibilityNodeInfo send, int count) {
         AccessibilityNodeInfo ancestor = box.getParent();
         for (int depth = 0; depth < 4 && ancestor != null && !ancestor.equals(root); depth++) {
             if (containsNode(ancestor, send)) {
                 Set<AccessibilityNodeInfo> markers = new HashSet<>();
                 for (Item item : scan(ancestor)) if (item.described && ATTACHMENTS.contains(item.label)) {
                     AccessibilityNodeInfo target = clickable(item.node);
-                    if (target != null) markers.add(target);
+                    if (target != null && target.isVisibleToUser() && target.isEnabled()) markers.add(target);
                 }
-                if (markers.size() >= count) return true;
+                if (markers.size() >= count) return 1;
             }
             ancestor = ancestor.getParent();
         }
-        return false;
+        // Some Compose/WebView trees flatten the composer. Require just one editable,
+        // explicit unique send and explicit removable attachment chips in the same small band.
+        // Do not use history images, unlabeled icons or guessed coordinates.
+        if (editableCount(root) != 1 || !root.equals(box.getParent()) || !root.equals(send.getParent())) return 0;
+        Rect draft = new Rect(), button = new Rect();
+        box.getBoundsInScreen(draft);
+        send.getBoundsInScreen(button);
+        int draftHeight = draft.bottom - draft.top, buttonHeight = button.bottom - button.top;
+        if (draftHeight <= 0 || buttonHeight <= 0 || buttonHeight > 3 * draftHeight) return 0;
+        int height = Math.max(draftHeight, buttonHeight);
+        if (height <= 0 || button.bottom < draft.top - height || button.top > draft.bottom + height) return 0;
+        Set<AccessibilityNodeInfo> markers = new HashSet<>();
+        for (Item item : scan(root)) if (item.described && ATTACHMENTS.contains(item.label)) {
+            AccessibilityNodeInfo target = clickable(item.node);
+            if (target == null || !root.equals(target.getParent()) || !target.isVisibleToUser() || !target.isEnabled()) continue;
+            Rect chip = new Rect();
+            item.node.getBoundsInScreen(chip);
+            if (chip.bottom > chip.top && chip.bottom >= draft.top - 3 * height && chip.top <= draft.bottom + height) {
+                markers.add(target);
+            }
+        }
+        return markers.size() >= count ? 2 : 0;
     }
 
     private static boolean containsNode(AccessibilityNodeInfo root, AccessibilityNodeInfo wanted) {

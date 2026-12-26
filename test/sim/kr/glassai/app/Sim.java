@@ -33,6 +33,17 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
      next.run();}
    chk(name,send.clicks==(mode==7?1:0)&&second.clicks==0,"send="+send.clicks+" second="+second.clicks);P="com.openai.chatgpt";
  }
+ static void flatPhoto(String name,Ai ai,int mode,int expected){
+   P=ai.pkg;Store.L="";SystemClock.now=1000;Handler.next=null;Toast.shown=0;
+   AccessibilityNodeInfo box=n(null);box.edit=true;box.click=false;box.t=mode==2?"\uFFFCtest question":"test question";box.y=200;
+   AccessibilityNodeInfo send=n("Send"),marker=n("Remove image");send.y=205;marker.y=mode==1?20:183;
+   AccessibilityNodeInfo screen=r(box,marker,send);
+   if(mode==3){AccessibilityNodeInfo second=n(null);second.edit=true;second.click=false;second.y=50;screen.add(second);}
+   AccessibilityService.ROOT=screen;DotCallService.afterShare(ai,"test question",true,false,null);
+   int loops=0;while(Handler.next!=null&&loops++<900){SystemClock.now=Handler.at;Runnable next=Handler.next;Handler.next=null;next.run();}
+   String gate=Store.NOTES.get("sendGate_"+ai.name());
+   chk(name,send.clicks==expected&&gate!=null&&!gate.contains("test question"),"send="+send.clicks);P="com.openai.chatgpt";
+ }
  public static void main(String[] a){ new DotCallService().onServiceConnected(); int T=0,S=1;
   for(String[] L:new String[][]{{"Dot","Call"},{"닷","통화"}}){AccessibilityNodeInfo t=n(L[0]),c=n(L[1]);t.sel=true;run(T,Ai.DOT,"닷 화면 바로 열림 "+L[1],after(1500,r(t,c)),c,1,0);}
   {AccessibilityNodeInfo t=n("Dot"),c=n("Call"),q=r(t);t.on=()->{t.sel=true;q.add(c);};run(T,Ai.DOT,"닷 탭 누르고 통화",after(800,q),c,1,0);}
@@ -86,4 +97,10 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
   photoEdge("System overlay timeout: no click",Ai.CLAUDE,5);
   photoEdge("Gemini package never appears: no click",Ai.GEMINI,6);
   photoEdge("Same send button remains visible: exactly one click",Ai.GPT,7);
+  flatPhoto("Flat ChatGPT composer with exact local attachment and send",Ai.GPT,0,1);
+  flatPhoto("Flat Claude composer with exact local attachment and send",Ai.CLAUDE,0,1);
+  flatPhoto("Flat Gemini composer with exact local attachment and send",Ai.GEMINI,0,1);
+  flatPhoto("Flat historic attachment far from composer blocks",Ai.GPT,1,0);
+  flatPhoto("Inline attachment placeholder keeps exact question",Ai.GPT,2,1);
+  flatPhoto("Flat two editable boxes blocks",Ai.GPT,3,0);
   System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }

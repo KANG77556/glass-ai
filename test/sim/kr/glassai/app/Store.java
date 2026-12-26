@@ -1,1 +1,1 @@
-package kr.glassai.app; class Store{static final int TALK=0,SEND=1; static String L=""; Store(Object c){} void note(String k,String v){} String learned(int k,Ai a){return L;}}
+package kr.glassai.app; class Store{static final int TALK=0,SEND=1; static String L=""; Store(Object c){} static final java.util.Map<String,String> NOTES=new java.util.HashMap<>(); void note(String k,String v){NOTES.put(k,v);} String learned(int k,Ai a){return L;}}
