@@ -25,7 +25,7 @@ final class Report {
         Glasses g = Glasses.find(c);
         AudioManager audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
         String sound = MainActivity.soundName(audio);
-        StringBuilder s = new StringBuilder("글라스 AI " + version(c) + "\n");
+        StringBuilder s = new StringBuilder("Glass AI Next " + version(c) + "\n");
         s.append(Build.MODEL).append(" / Android ").append(Build.VERSION.RELEASE).append('\n');
         s.append("소리: ").append(sound == null ? "연결 안 됨" : sound).append('\n');
         s.append("글라스 장치: ").append(g == null ? "없음" : g.hasCamera ? "있음, 카메라 지원" : "있음, 카메라 미지원").append('\n');

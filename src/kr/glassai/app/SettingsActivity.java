@@ -142,7 +142,7 @@ public class SettingsActivity extends Activity {
         row("앱 정보", "권한이 회색이면 ⋮에서 제한된 설정 허용", "", () -> open(new Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
         row("진단 결과 복사", "안 되는 부분을 알려 줄 때 붙여넣으세요", "", this::copyReport);
-        column.addView(ui.text("글라스 AI " + Report.version(this), 14, Ui.GRAY, false), Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(24)));
+        column.addView(ui.text("Glass AI Next " + Report.version(this), 14, Ui.GRAY, false), Ui.size(Ui.MATCH, Ui.WRAP, ui.dp(24)));
         ui.show(column);
     }
 
@@ -162,7 +162,7 @@ public class SettingsActivity extends Activity {
     private boolean needService() {
         if (DotCallService.isOn()) return false;
         new AlertDialog.Builder(this)
-                .setMessage("먼저 접근성의 '설치된 앱'에서 '글라스 AI 자동 통화'를 켜 주세요.")
+                .setMessage("먼저 기존 글라스 AI 자동 통화는 끄고, 접근성의 '설치된 앱'에서 'Glass AI Next 자동 통화'를 켜 주세요.")
                 .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 .setNegativeButton("닫기", null)
                 .show();
@@ -207,7 +207,7 @@ public class SettingsActivity extends Activity {
                 .setMessage((kind == Store.SEND
                         ? "앱이 열리면 입력창에 아무 글자나 써서 전송 버튼이 보이게 하세요."
                         : "앱이 열리면 그 버튼이 보이는 화면으로 가세요.")
-                        + "\n\n누르지 말고 2초쯤 기다렸다가 글라스 AI로 돌아오면 버튼 이름을 고를 수 있습니다.")
+                        + "\n\n누르지 말고 2초쯤 기다렸다가 Glass AI Next로 돌아오면 버튼 이름을 고를 수 있습니다.")
                 .setPositiveButton("시작", (d, w) -> {
                     DotCallService.teach(ai.pkg);
                     if (ai.open(this)) {
@@ -267,7 +267,7 @@ public class SettingsActivity extends Activity {
     private void explainSide() {
         new AlertDialog.Builder(this)
                 .setTitle("측면 버튼 켜기")
-                .setMessage("다음 화면에서 디지털 어시스턴트 앱을 '글라스 AI'로 바꾸세요. 길게 눌러도 열리지 않으면 "
+                .setMessage("다음 화면에서 디지털 어시스턴트 앱을 'Glass AI Next'로 바꾸세요. 길게 눌러도 열리지 않으면 "
                         + "폰 설정의 '측면 버튼'에서 길게 누르기를 디지털 어시스턴트로 바꾸세요.\n\n"
                         + "폰의 Gemini 호출이 이 앱으로 바뀝니다. 글라스의 Gemini까지 이상해지면 같은 화면에서 Google로 되돌리세요.")
                 .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)))
@@ -284,7 +284,7 @@ public class SettingsActivity extends Activity {
                     Executor.class, Consumer.class).invoke(bar, new ComponentName(this, QuickTile.class),
                     getString(R.string.app_name), Icon.createWithResource(this, R.drawable.tile), main, done);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            toast("빠른 설정 편집 화면에서 '글라스 AI'를 끌어다 놓으세요.");
+            toast("빠른 설정 편집 화면에서 'Glass AI Next'를 끌어다 놓으세요.");
         }
     }
 

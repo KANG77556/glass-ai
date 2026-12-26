@@ -212,7 +212,7 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this)
                     .setTitle("자동 누르기를 켤까요?")
                     .setMessage("켜면 통화나 음성 버튼까지 대신 눌러 드립니다. 접근성 설정의 '설치된 앱'에서 "
-                            + "'글라스 AI 자동 통화'를 켜세요.\n\n말하기를 눌렀을 때 해당 AI 앱 화면에서만 쓰입니다.")
+                            + "'Glass AI Next 자동 통화'를 켜세요.\n\n말하기를 눌렀을 때 해당 AI 앱 화면에서만 쓰입니다.")
                     .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                     .setNegativeButton("직접 누르기", (d, w) -> startTalk())
                     .show();
@@ -282,7 +282,7 @@ public class MainActivity extends Activity {
 
     private void needService(String first) {
         new AlertDialog.Builder(this)
-                .setMessage(first + "접근성의 '설치된 앱'에서 '글라스 AI 자동 통화'를 켜면 전송 버튼까지 대신 누릅니다.")
+                .setMessage(first + "기존 글라스 AI 자동 통화는 끄고, 접근성의 '설치된 앱'에서 'Glass AI Next 자동 통화'를 켜면 전송 버튼까지 대신 누릅니다.")
                 .setPositiveButton("설정 열기", (d, w) -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 .setNegativeButton("닫기", null)
                 .show();

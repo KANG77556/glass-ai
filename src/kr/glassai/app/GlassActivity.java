@@ -28,7 +28,7 @@ public class GlassActivity extends Activity {
             finish();
             return;
         }
-        String say = started ? "폰 잠금을 풀면 시작합니다." : "폰에서 글라스 AI를 열지 못했습니다.";
+        String say = started ? "폰 잠금을 풀면 시작합니다." : "폰에서 Glass AI Next를 열지 못했습니다.";
         tts = new TextToSpeech(this, status -> {
             if (status != TextToSpeech.SUCCESS || tts == null) return;
             tts.setLanguage(Locale.KOREAN);
