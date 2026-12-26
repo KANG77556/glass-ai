@@ -57,4 +57,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/next-signing-input"
           cp "$APK" "$RUNNER_TEMP/next-signing-input/GlassAI-Next-unsigned.apk"
           (cd "$RUNNER_TEMP/next-signing-input" && sha256sum GlassAI-Next-unsigned.apk > SHA256SUMS.txt && cat SHA256SUMS.txt && wc -c GlassAI-Next-unsigned.apk)
-          echo 'Unsigned isolated verification only; no publication or artifact.'
+          echo 'Unsigned local signing input only; no release publication.'
+      - name: Retain unsigned input for protected local signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GlassAI-Next-083-unsigned-local-signing-input
+          path: ${{ runner.temp }}/next-signing-input/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
