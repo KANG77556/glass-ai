@@ -51,21 +51,22 @@ public class CheckActivity extends Activity {
     private final List<String> queue = new ArrayList<>();
     private boolean all;
     private String running;
+    private long runId;
     private AlertDialog box;
     private PhotoWatch watch;
     private Ear ear;
     private Glasses.Shot shot;
 
     /** 진단 결과에 붙일 점검 기록. */
-    static String results(Store store) {
+    static String results(Store store, String version) {
         StringBuilder s = new StringBuilder();
         for (String key : keys()) {
-            String[] r = store.note("check_" + key).split("\\|", 2);
+            String[] r = store.note("check_" + version + "_" + key).split("\\|", 2);
             if (r.length == 2) s.append("점검 ").append(title(key)).append(": ").append(r[0]).append(", ").append(r[1])
                     .append('\n');
         }
-        if (s.length() > 0 && !store.note("checkTime").isEmpty()) {
-            s.append("점검 시각: ").append(store.note("checkTime")).append('\n');
+        if (s.length() > 0 && !store.note("checkTime_" + version).isEmpty()) {
+            s.append("점검 시각: ").append(store.note("checkTime_" + version)).append('\n');
         }
         return s.toString();
     }
@@ -150,7 +151,7 @@ public class CheckActivity extends Activity {
 
         ui.head(column, "해 보기");
         for (String key : planned()) {
-            String[] r = store.note("check_" + key).split("\\|", 2);
+            String[] r = store.note(resultKey(key)).split("\\|", 2);
             boolean done = r.length == 2;
             boolean now = key.equals(running);
             ui.row(column, title(key), done && !now ? r[1] : about(key), now ? "시험 중" : done ? r[0] : "시험 전",
@@ -184,7 +185,7 @@ public class CheckActivity extends Activity {
                         + "각 앱의 대화 목록에 점검용 대화가 남습니다.")
                 .setPositiveButton("시작", (d, w) -> {
                     queue.clear();
-                    for (String key : keys()) store.note("check_" + key, "");
+                    for (String key : keys()) store.note(resultKey(key), "");
                     queue.addAll(planned());
                     all = true;
                     next();
@@ -203,7 +204,7 @@ public class CheckActivity extends Activity {
             return;
         }
         all = false;
-        store.note("checkTime", DateFormat.getDateTimeInstance().format(new Date()));
+        store.note("checkTime_" + Report.version(this), DateFormat.getDateTimeInstance().format(new Date()));
         summary();
     }
 
@@ -212,7 +213,7 @@ public class CheckActivity extends Activity {
         int good = 0, bad = 0;
         StringBuilder s = new StringBuilder();
         for (String key : planned()) {
-            String[] r = store.note("check_" + key).split("\\|", 2);
+            String[] r = store.note(resultKey(key)).split("\\|", 2);
             boolean ok = GOOD.equals(r[0]);
             if (ok) good++;
             else if (r.length == 2) bad++;
@@ -237,7 +238,16 @@ public class CheckActivity extends Activity {
         toast("복사했습니다. 안 되는 부분을 알려 줄 때 붙여넣으세요.");
     }
 
+    private String resultKey(String key) { return "check_" + Report.version(this) + "_" + key; }
+
     private void run(String key) {
+        runId++;
+        store.note(resultKey(key), "");
+        Ai target = aiOf(key);
+        if (target != null) {
+            store.note("shareStage_" + target.name(), "");
+            store.note("sendGate_" + target.name(), "");
+        }
         running = key;
         draw();
         Ai ai = aiOf(key);
@@ -250,7 +260,8 @@ public class CheckActivity extends Activity {
 
     private void done(boolean good, String detail) {
         if (running == null) return;
-        store.note("check_" + running, (good ? GOOD : BAD) + "|" + detail);
+        store.note(resultKey(running), (good ? GOOD : BAD) + "|" + detail);
+        store.note("checkTime_" + Report.version(this), DateFormat.getDateTimeInstance().format(new Date()));
         skip();
     }
 
@@ -380,8 +391,9 @@ public class CheckActivity extends Activity {
             return;
         }
         toast("점검 중입니다. 화면을 그대로 두세요.");
+        long trial = runId;
         DotCallService.afterShare(ai, question, true, Speaker.allowed(this), (text, problem) -> handler.post(() -> {
-            if (!(ASK + ai.name()).equals(running)) return;
+            if (trial != runId || !(ASK + ai.name()).equals(running)) return;
             boolean right = text != null && text.replaceAll("[^0-9]", "").contains(code);
             String hint = problem != null && problem.contains("버튼") ? ". 설정의 '버튼 가르치기'를 해 보세요" : "";
             done(right, right ? "그림을 보내고 답을 읽음" : text != null ? "답은 찾았지만 숫자가 다름" : problem + hint);

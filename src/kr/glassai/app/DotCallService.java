@@ -69,6 +69,8 @@ public class DotCallService extends AccessibilityService {
     private int expectedPhotos;
     private boolean attachmentObserved;
     private boolean submitted;
+    private boolean photoFillAttempted;
+    private String photoFillState = "";
     private String lastStage = "";
     private String lastGate = "";
     private AccessibilityNodeInfo readyButton;
@@ -207,6 +209,8 @@ public class DotCallService extends AccessibilityService {
         s.expectedPhotos = 0;
         s.attachmentObserved = false;
         s.submitted = false;
+        s.photoFillAttempted = false;
+        s.photoFillState = "not attempted";
         s.overlaySince = -1;
         s.lastStage = "";
         s.lastGate = "";
@@ -305,17 +309,31 @@ public class DotCallService extends AccessibilityService {
             if (submitted) return false;
             if (expectedPhotos > 0) {
                 AccessibilityNodeInfo box = inputBox(root, null);
-                boolean questionMatches = box != null && box.getText() != null
+                boolean questionMatches = box != null && !box.isShowingHintText() && box.getText() != null
                         && photoQuestionMatches(box.getText(), question);
                 int proof = send == null || box == null ? 0 : photoComposerReady(root, box, send, expectedPhotos);
                 int edits = editableCount(root);
                 int sendCount = exactButtonCount(items, SEND);
                 int markers = exactButtonCount(items, ATTACHMENTS);
-                attachmentObserved = questionMatches && proof > 0;
-                gate("대상=확인, 입력창=" + edits + ", 질문=" + (box == null ? "없음" : questionMatches ? "일치" : "불일치")
+                boolean empty = box != null && (box.isShowingHintText()
+                        || box.getText() == null || box.getText().length() == 0);
+                // Require exact local attachment evidence and a single editable, explicit send.
+                // A provider may discard EXTRA_TEXT; don't overwrite existing drafts or chase
+                // a share selector. One at-most-once ACTION_SET_TEXT, never clipboard/paste.
+                attachmentObserved = questionMatches && proof > 0 && edits == 1 && markers == expectedPhotos;
+                gate("대상=확인, 입력창=" + edits + ", 질문=" + (box == null ? "없음" : questionMatches ? "일치" : empty ? "빈 입력창" : "불일치")
                         + ", 첨부표식=" + markers + "/" + expectedPhotos
                         + ", 위치=" + (proof == 1 ? "구조확인" : proof == 2 ? "인접확인" : "미확인")
-                        + ", 전송버튼=" + sendCount);
+                        + ", 전송버튼=" + sendCount + ", 질문입력=" + photoFillState);
+                if (!questionMatches && empty && !photoFillAttempted && !question.isEmpty()
+                        && edits == 1 && markers == expectedPhotos && proof > 0 && sendCount == 1
+                        && ai.pkg.equals(String.valueOf(box.getPackageName()))) {
+                    // Reserve the attempt before action; re-read the composer on the next tick.
+                    photoFillAttempted = true;
+                    photoFillState = type(box, question) ? "set requested" : "set rejected";
+                    resetReady();
+                    return true;
+                }
                 if (!attachmentObserved || sendCount != 1) {
                     resetReady();
                     stage("첨부·질문·전송 버튼 확인 대기");

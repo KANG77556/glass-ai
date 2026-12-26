@@ -56,7 +56,7 @@ final class Report {
         s.append("질문 방식: ").append(store.question() == Store.VOICE ? "말로" : "정해 둔 질문").append(", 이어서 묻기: ")
                 .append(SettingsActivity.FOLLOW[(int) store.number("follow", Follow.WITH_VOICE)]).append(", 기록: ")
                 .append(yes(History.on(c))).append('\n');
-        s.append(CheckActivity.results(store));
+        s.append(CheckActivity.results(store, version(c)));
         if (!DotCallService.lastLabels.isEmpty()) s.append("화면의 버튼 이름: ").append(DotCallService.lastLabels).append('\n');
         return s.toString();
     }

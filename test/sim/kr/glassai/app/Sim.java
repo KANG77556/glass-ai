@@ -44,6 +44,25 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
    String gate=Store.NOTES.get("sendGate_"+ai.name());
    chk(name,send.clicks==expected&&gate!=null&&!gate.contains("test question"),"send="+send.clicks);P="com.openai.chatgpt";
  }
+ static void fillPhoto(int mode,int sets,int clicks){
+ P=Ai.GEMINI.pkg;SystemClock.now=1000;Handler.next=null;Toast.shown=0;
+ AccessibilityNodeInfo box=n(null);box.edit=true;box.click=false;box.y=200;
+ box.t=mode==1?"placeholder":mode==2?"existing draft":"";box.hint=mode==1;
+ AccessibilityNodeInfo send=n("Send"),marker=n("Remove image");send.y=205;marker.y=183;
+ AccessibilityNodeInfo screen=r(box,send);
+ if(mode!=3)screen.add(marker);
+ if(mode==4)screen.pkg="unrelated.app";
+ if(mode==5){AccessibilityNodeInfo search=n(null);search.edit=true;screen.add(search);}
+ if(mode==6)box.canType=false;
+ if(mode==7)box.on=()->{box.t="";box.hint=false;};
+ if(mode==8)send.en=false;
+ if(mode==9)screen.add(n("Remove image"));
+ if(mode==10)box.on=()->{marker.en=false;};
+ AccessibilityService.ROOT=screen;DotCallService.afterShare(Ai.GEMINI,"test question",true,false,null);
+ int loops=0;while(Handler.next!=null&&loops++<900){SystemClock.now=Handler.at;Runnable next=Handler.next;Handler.next=null;next.run();}
+ chk("Photo fill case "+mode,box.sets==sets&&send.clicks==clicks&&(mode!=2||box.t.equals("existing draft")),"sets="+box.sets+" send="+send.clicks);
+ P="com.openai.chatgpt";
+ }
  public static void main(String[] a){ new DotCallService().onServiceConnected(); int T=0,S=1;
   for(String[] L:new String[][]{{"Dot","Call"},{"닷","통화"}}){AccessibilityNodeInfo t=n(L[0]),c=n(L[1]);t.sel=true;run(T,Ai.DOT,"닷 화면 바로 열림 "+L[1],after(1500,r(t,c)),c,1,0);}
   {AccessibilityNodeInfo t=n("Dot"),c=n("Call"),q=r(t);t.on=()->{t.sel=true;q.add(c);};run(T,Ai.DOT,"닷 탭 누르고 통화",after(800,q),c,1,0);}
@@ -103,4 +122,5 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
   flatPhoto("Flat historic attachment far from composer blocks",Ai.GPT,1,0);
   flatPhoto("Inline attachment placeholder keeps exact question",Ai.GPT,2,1);
   flatPhoto("Flat two editable boxes blocks",Ai.GPT,3,0);
-  System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }
+  fillPhoto(0,1,1);fillPhoto(1,1,1);fillPhoto(2,0,0);fillPhoto(3,0,0);fillPhoto(4,0,0);fillPhoto(5,0,0);fillPhoto(6,1,0);fillPhoto(7,1,0);fillPhoto(8,0,0);fillPhoto(9,0,0);fillPhoto(10,1,0);
+ System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }

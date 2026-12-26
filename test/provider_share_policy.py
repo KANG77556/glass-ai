@@ -24,5 +24,16 @@ class ProviderSharePolicy(unittest.TestCase):
         self.assertIn("if (way == Ai.DIRECT)",s)
         self.assertIn("DotCallService.afterShare",s)
         self.assertNotIn("way == Ai.CHOSEN",s)
+    def test_photo_fill_and_versioned_check_results(self):
+        s=src("DotCallService.java")
+        self.assertIn("!photoFillAttempted",s)
+        self.assertIn("edits == 1 && markers == expectedPhotos && proof > 0",s)
+        self.assertIn("box.isShowingHintText()",s)
+        self.assertIn("photoFillAttempted = true",s)
+        check=src("CheckActivity.java")
+        self.assertIn('store.note(resultKey(key), "")',check)
+        self.assertIn('"check_" + version + "_" + key',check)
+        self.assertIn("trial != runId",check)
+        self.assertIn("CheckActivity.results(store, version(c))",src("Report.java"))
 if __name__=="__main__": unittest.main()
 

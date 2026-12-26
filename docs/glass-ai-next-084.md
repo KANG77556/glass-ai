@@ -1,0 +1,3 @@
+# Glass AI Next 0.8.4
+
+Observed on a physical phone: Gemini accepted image but showed an empty composer hint. The share intent already includes the prompt. Provider can discard it. Permit one ACTION_SET_TEXT only in a verified same-package empty or platform-hint-only editor with exactly one editable, exact removable attachment count and proven composer structure, unique explicit enabled send. Never overwrite drafts, type in share selectors, select recent chats, or toggle provider settings. Re-read exact prompt and attachment proof before one send. No change to overlay handling. Diagnostic results use version-specific keys and clear each trial; run token rejects stale callbacks. No real device validation yet. Existing updater disabled, original app and feed untouched.
