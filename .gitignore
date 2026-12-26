@@ -7,3 +7,4 @@ ci/fake/out/
 .local-gradle-next/
 *.p12
 
+.gradle/

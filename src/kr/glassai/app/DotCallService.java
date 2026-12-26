@@ -477,7 +477,7 @@ public class DotCallService extends AccessibilityService {
     }
 
     private static void add(List<Item> out, CharSequence s, AccessibilityNodeInfo node, boolean described) {
-        if (s == null || LegacyGuard.active(s)) return;
+        if (s == null) return;
         String label = s.toString().trim().toLowerCase(Locale.ROOT);
         if (!label.isEmpty() && label.length() <= 24) out.add(new Item(label, node, described));
     }
