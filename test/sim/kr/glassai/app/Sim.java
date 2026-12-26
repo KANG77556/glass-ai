@@ -63,6 +63,24 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
  chk("Photo fill case "+mode,box.sets==sets&&send.clicks==clicks&&(mode!=2||box.t.equals("existing draft")),"sets="+box.sets+" send="+send.clicks);
  P="com.openai.chatgpt";
  }
+ static void photoStructure(int mode){
+ P=Ai.GPT.pkg;SystemClock.now=1000;Handler.next=null;Toast.shown=0;
+ AccessibilityNodeInfo box=n(null);box.edit=true;box.click=false;box.t="test question";box.y=200;
+ AccessibilityNodeInfo send=n("Send"),image=n("private title"),icon=n("private icon");
+ send.y=205;image.y=183;icon.y=190;image.cls="android.widget.ImageView";icon.cls="android.widget.ImageButton";
+ AccessibilityNodeInfo screen=r(box,send,image,icon);
+ if(mode==1){screen.pkg="com.google.android.googlequicksearchbox";}
+ if(mode==2){screen.pkg="private.other.app";}
+ AccessibilityService.ROOT=screen;String[] result={null};
+ DotCallService.afterShare(mode==0?Ai.GPT:Ai.GEMINI,"test question",true,false,(a,b)->result[0]=b);
+ int loops=0;while(Handler.next!=null&&loops++<900){SystemClock.now=Handler.at;Runnable next=Handler.next;Handler.next=null;next.run();}
+ String gate=Store.NOTES.get("sendGate_"+(mode==0?Ai.GPT:Ai.GEMINI).name());
+ boolean safe=send.clicks==0&&image.clicks==0&&icon.clicks==0&&gate!=null&&!gate.contains("private")&&!gate.contains("test question");
+ if(mode==0)safe=safe&&gate.contains("nearImages=1")&&gate.contains("nearImageButtons=1")&&!DotCallService.lastLabels.contains("private")&&result[0]!=null&&result[0].contains("manual");
+ else safe=safe&&gate.contains(mode==1?"google-host":"other-app");
+ chk("Structural privacy and manual case "+mode,safe,"gate="+gate+" result="+result[0]);
+ P=Ai.GPT.pkg;
+ }
  public static void main(String[] a){ new DotCallService().onServiceConnected(); int T=0,S=1;
   for(String[] L:new String[][]{{"Dot","Call"},{"닷","통화"}}){AccessibilityNodeInfo t=n(L[0]),c=n(L[1]);t.sel=true;run(T,Ai.DOT,"닷 화면 바로 열림 "+L[1],after(1500,r(t,c)),c,1,0);}
   {AccessibilityNodeInfo t=n("Dot"),c=n("Call"),q=r(t);t.on=()->{t.sel=true;q.add(c);};run(T,Ai.DOT,"닷 탭 누르고 통화",after(800,q),c,1,0);}
@@ -123,4 +141,5 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
   flatPhoto("Inline attachment placeholder keeps exact question",Ai.GPT,2,1);
   flatPhoto("Flat two editable boxes blocks",Ai.GPT,3,0);
   fillPhoto(0,1,1);fillPhoto(1,1,1);fillPhoto(2,0,0);fillPhoto(3,0,0);fillPhoto(4,0,0);fillPhoto(5,0,0);fillPhoto(6,1,0);fillPhoto(7,1,0);fillPhoto(8,0,0);fillPhoto(9,0,0);fillPhoto(10,1,0);
+ photoStructure(0);photoStructure(1);photoStructure(2);
  System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }

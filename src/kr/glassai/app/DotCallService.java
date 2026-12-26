@@ -44,6 +44,7 @@ public class DotCallService extends AccessibilityService {
 
     /** 보낸 질문의 답이 나오기를 기다리는 단계. */
     private static final int READ = 2;
+    static final String MANUAL_PHOTO = "사진 직접 확인 후 수동 전송 (manual)";
     private static final long OVERLAY_GRACE_MS = 3_000;
     private static final Set<String> SYSTEM_OVERLAYS = set("android", "com.android.systemui",
             "com.android.permissioncontroller", "com.google.android.permissioncontroller");
@@ -70,6 +71,7 @@ public class DotCallService extends AccessibilityService {
     private boolean attachmentObserved;
     private boolean submitted;
     private boolean photoFillAttempted;
+    private boolean manualPhotoReady;
     private String photoFillState = "";
     private String lastStage = "";
     private String lastGate = "";
@@ -210,6 +212,8 @@ public class DotCallService extends AccessibilityService {
         s.attachmentObserved = false;
         s.submitted = false;
         s.photoFillAttempted = false;
+        s.manualPhotoReady = false;
+        lastLabels = "";
         s.photoFillState = "not attempted";
         s.overlaySince = -1;
         s.lastStage = "";
@@ -263,10 +267,16 @@ public class DotCallService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         String foreground = root == null ? "" : String.valueOf(root.getPackageName());
         boolean inside = root != null && ai.pkg.equals(foreground);
+        if (expectedPhotos > 0 && !inside) {
+            // Never examine another app's contents. Classify only the active root package.
+            gate("target waiting, root=" + rootCategory(root, foreground));
+            manualPhotoReady = false;
+        }
         if (elapsed >= (kind == READ ? 120_000 : typing != null ? 10_000 : kind == Store.SEND ? 30_000 : 18_000)) {
             if (kind == READ && !answer.isEmpty()) found();
             else if (inside && kind == Store.SEND && expectedPhotos > 0 && !attachmentObserved) {
-                manual("사진 첨부를 확인하지 못했습니다. 앱에서 사진과 질문을 확인하고 직접 전송하세요.", "첨부 확인 안 됨");
+                if (manualPhotoReady) manual("사진과 질문을 직접 확인한 뒤 AI 앱의 보내기 버튼을 눌러 주세요. 자동 전송은 중단했습니다.", MANUAL_PHOTO);
+                else manual("사진 첨부를 확인하지 못했습니다. 앱에서 사진과 질문을 확인하고 직접 전송하세요.", "첨부 확인 안 됨");
             } else if (inside) failed();
             else if (expectedPhotos > 0) manual("대상 앱 화면을 확인하지 못했습니다. 앱을 직접 열어 사진을 확인하세요.", "앱이 열리지 않음");
             else tell(null, "앱이 열리지 않음");
@@ -321,10 +331,11 @@ public class DotCallService extends AccessibilityService {
                 // A provider may discard EXTRA_TEXT; don't overwrite existing drafts or chase
                 // a share selector. One at-most-once ACTION_SET_TEXT, never clipboard/paste.
                 attachmentObserved = questionMatches && proof > 0 && edits == 1 && markers == expectedPhotos;
+                manualPhotoReady = questionMatches && edits == 1 && sendCount == 1 && markers == 0;
                 gate("대상=확인, 입력창=" + edits + ", 질문=" + (box == null ? "없음" : questionMatches ? "일치" : empty ? "빈 입력창" : "불일치")
                         + ", 첨부표식=" + markers + "/" + expectedPhotos
                         + ", 위치=" + (proof == 1 ? "구조확인" : proof == 2 ? "인접확인" : "미확인")
-                        + ", 전송버튼=" + sendCount + ", 질문입력=" + photoFillState);
+                        + ", 전송버튼=" + sendCount + ", 질문입력=" + photoFillState + ", " + photoShape(root, box));
                 if (!questionMatches && empty && !photoFillAttempted && !question.isEmpty()
                         && edits == 1 && markers == expectedPhotos && proof > 0 && sendCount == 1
                         && ai.pkg.equals(String.valueOf(box.getPackageName()))) {
@@ -428,6 +439,43 @@ public class DotCallService extends AccessibilityService {
             lastGate = info;
             new Store(this).note("sendGate_" + ai.name(), info);
         }
+    }
+
+    private static String rootCategory(AccessibilityNodeInfo root, String foreground) {
+        if (root == null) return "no-root";
+        if (SYSTEM_OVERLAYS.contains(foreground)) return "system-overlay";
+        if ("com.google.android.googlequicksearchbox".equals(foreground)) return "google-host";
+        return "other-app";
+    }
+
+    // Diagnostics only. Neither an image-looking class nor a nearby icon verifies an
+    // attachment. Record only class counts in a bounded composer band, no labels/IDs/coordinates.
+    private static String photoShape(AccessibilityNodeInfo root, AccessibilityNodeInfo box) {
+        if (box == null) return "composer-shape=unknown";
+        Rect draft = new Rect();
+        box.getBoundsInScreen(draft);
+        int h = draft.bottom - draft.top;
+        if (h <= 0) return "composer-shape=unknown";
+        int images=0, buttons=0, described=0;
+        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        queue.add(root);
+        for (int n=0; n<600 && !queue.isEmpty(); n++) {
+            AccessibilityNodeInfo node=queue.poll();
+            if (node.isVisibleToUser() && node.isEnabled() && !node.isEditable()) {
+                Rect r=new Rect(); node.getBoundsInScreen(r);
+                if (r.bottom>r.top && r.bottom>=draft.top-3*h && r.top<=draft.bottom+h) {
+                    String cls=String.valueOf(node.getClassName());
+                    if ("android.widget.ImageView".equals(cls)) images++;
+                    else if ("android.widget.ImageButton".equals(cls)) buttons++;
+                    if (node.getContentDescription()!=null && node.getContentDescription().length()>0) described++;
+                }
+            }
+            for (int i=0;i<node.getChildCount();i++) {
+                AccessibilityNodeInfo child=node.getChild(i);
+                if (child!=null) queue.add(child);
+            }
+        }
+        return "nearImages="+images+", nearImageButtons="+buttons+", described="+described;
     }
 
     /** U+FFFC is a platform inline object placeholder, never a text prompt character. */
@@ -717,7 +765,9 @@ public class DotCallService extends AccessibilityService {
 
     private static String names(List<Item> items) {
         Set<String> s = new LinkedHashSet<>();
-        for (Item i : items) if (i.described && i.label.length() <= 16 && s.size() < 30) s.add(i.label);
+        for (Item i : items) if (i.described && (TAB.contains(i.label) || CALL.contains(i.label)
+                || VOICE.contains(i.label) || SEND.contains(i.label) || STOP.contains(i.label)
+                || ATTACHMENTS.contains(i.label)) && s.size() < 30) s.add(i.label);
         return s.toString();
     }
 

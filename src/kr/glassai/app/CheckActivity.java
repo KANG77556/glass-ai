@@ -245,6 +245,7 @@ public class CheckActivity extends Activity {
         store.note(resultKey(key), "");
         Ai target = aiOf(key);
         if (target != null) {
+            store.note("shareRoute_" + target.name(), "");
             store.note("shareStage_" + target.name(), "");
             store.note("sendGate_" + target.name(), "");
         }
@@ -387,6 +388,12 @@ public class CheckActivity extends Activity {
             return;
         }
         if (way != Ai.DIRECT) {
+            if (way == Ai.CHOSEN) {
+                all = false;
+                queue.clear();
+                done(false, "공유 대상 직접 선택 후 사진과 질문 확인 및 수동 전송");
+                return;
+            }
             done(false, "앱이 사진을 바로 받지 않음");
             return;
         }
@@ -395,6 +402,13 @@ public class CheckActivity extends Activity {
         DotCallService.afterShare(ai, question, true, Speaker.allowed(this), (text, problem) -> handler.post(() -> {
             if (trial != runId || !(ASK + ai.name()).equals(running)) return;
             boolean right = text != null && text.replaceAll("[^0-9]", "").contains(code);
+            if (DotCallService.MANUAL_PHOTO.equals(problem)) {
+                // Do not reopen the diagnostics screen or start another provider over the draft.
+                all = false;
+                queue.clear();
+                done(false, problem);
+                return;
+            }
             String hint = problem != null && problem.contains("버튼") ? ". 설정의 '버튼 가르치기'를 해 보세요" : "";
             done(right, right ? "그림을 보내고 답을 읽음" : text != null ? "답은 찾았지만 숫자가 다름" : problem + hint);
             getApplicationContext().startActivity(new Intent(this, CheckActivity.class).addFlags(

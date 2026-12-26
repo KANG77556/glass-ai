@@ -1,0 +1,3 @@
+# Glass AI Next 0.8.5
+
+Real report: ChatGPT/Claude target and exact question and unique send verified, attachment markers zero despite visible human-confirmed thumbnails. Gemini target root not observed. Retain strict send guard. Diagnostic counts only fixed image-view roles and description presence near composer, never proof; arbitrary/unlabeled images cannot send. Root category is only target wait, system, Google host, other-app or no root. Manual handoff stops automated test queue and does not reopen diagnostics over a draft. Report button labels limited to fixed allowlist; teaching remains local. No screenshot capability, no production update.

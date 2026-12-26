@@ -85,10 +85,12 @@ enum Ai {
         if (!store.flag("manualShare_" + name()) && resolved != null && resolved.activityInfo != null
                 && resolved.activityInfo.exported && resolved.activityInfo.enabled
                 && pkg.equals(resolved.activityInfo.packageName) && start(c, targeted)) {
+            store.note("shareRoute_" + name(), "정확한 대상 앱 공유 요청 수락");
             store.note("shareStage_" + name(), "공식 공유 활동 실행 요청 수락 (첨부 미확인)");
             return DIRECT;
         }
         // The user must choose a target; do not attach automatic accessibility monitoring.
+        store.note("shareRoute_" + name(), "시스템 공유 목록에서 직접 선택");
         store.note("shareStage_" + name(), "공유 대상 직접 선택 필요");
         return start(c, Intent.createChooser(send, "사진을 보낼 앱을 직접 선택")) ? CHOSEN : FAILED;
     }

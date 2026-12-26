@@ -37,6 +37,8 @@ final class Report {
                 .append(MainActivity.newestPhoto(c) != null ? "찾음" : "없음").append('\n');
         for (Ai a : Ai.values()) {
             s.append(a.title).append(": ").append(a.installed(c) ? "설치됨" : "없음").append('\n');
+            String route = store.note("shareRoute_" + a.name());
+            if (!route.isEmpty()) s.append("  공유 경로: ").append(route).append('\n');
             String stage = store.note("shareStage_" + a.name());
             if (!stage.isEmpty()) s.append("  사진 연결: ").append(stage).append('\n');
             String gate = store.note("sendGate_" + a.name());

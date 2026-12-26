@@ -35,5 +35,16 @@ class ProviderSharePolicy(unittest.TestCase):
         self.assertIn('"check_" + version + "_" + key',check)
         self.assertIn("trial != runId",check)
         self.assertIn("CheckActivity.results(store, version(c))",src("Report.java"))
+    def test_structural_diagnostic_is_not_attachment_proof(self):
+        s=src("DotCallService.java")
+        self.assertIn("photoShape(root, box)",s)
+        self.assertIn("nearImages=",s)
+        self.assertIn("rootCategory(root, foreground)",s)
+        self.assertIn("MANUAL_PHOTO",s)
+        shape=s.split("private static String photoShape")[1].split("private static boolean photoQuestionMatches")[0]
+        self.assertNotIn("getViewIdResourceName",shape)
+        self.assertNotIn("node.getText()",shape)
+        self.assertNotIn("photoComposerReady",shape)
+        self.assertIn("DotCallService.MANUAL_PHOTO.equals(problem)",src("CheckActivity.java"))
 if __name__=="__main__": unittest.main()
 
