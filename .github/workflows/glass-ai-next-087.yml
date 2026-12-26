@@ -1,0 +1,69 @@
+# Verify strict nearest-common-container rule.
+name: Glass AI Next 0.8.7 composer verification
+'on':
+  push:
+    branches: ['dev/glass-ai-next-087']
+    paths: ['.github/workflows/glass-ai-next-087.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/dev/glass-ai-next-087'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /AndroidManifest.xml
+            /src/
+            /res/
+            /test/
+            /settings.gradle
+            /build.gradle
+            /gradle.properties
+      - name: Reverify full app and legacy-service isolation regression suite
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 test/provider_share_policy.py
+          python3 test/glass_next_isolation.py
+          python3 test/xr_manifest_test.py
+          python3 test/xr_camera_policy_test.py
+          python3 test/xr_update_candidate_policy.py
+          bash test/sim.sh
+      - name: Build and verify unsigned Next release candidate
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export GRADLE_USER_HOME="$(mktemp -d "$RUNNER_TEMP/glass-next-gradle.XXXXXX")"
+          trap 'rm -rf "$GRADLE_USER_HOME" build' EXIT
+          gradle --no-daemon --console=plain assembleRelease
+          APK="$(find build/outputs/apk/release -maxdepth 1 -name '*unsigned.apk' -print -quit)"
+          test -f "$APK"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/aapt2" dump badging "$APK" > "$RUNNER_TEMP/next-badging.txt"
+          "$BT/aapt2" dump xmltree "$APK" --file AndroidManifest.xml > "$RUNNER_TEMP/next-manifest.txt"
+          grep -F "package: name='kr.glassai.next' versionCode='17' versionName='0.8.7'" "$RUNNER_TEMP/next-badging.txt"
+          grep -F "application-label:'Glass AI Next'" "$RUNNER_TEMP/next-badging.txt"
+          grep -F 'android.hardware.display.category.XR_PROJECTED' "$RUNNER_TEMP/next-manifest.txt"
+          grep -F 'android.intent.category.XR_PROJECTED_LAUNCHER' "$RUNNER_TEMP/next-manifest.txt"
+          grep -F 'kr.glassai.next.share' "$RUNNER_TEMP/next-manifest.txt"
+          grep -F 'kr.glassai.app.DotCallService' "$RUNNER_TEMP/next-manifest.txt"
+          if grep -E 'kr.glassai.app.share|android.permission.REQUEST_INSTALL_PACKAGES|android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION|kr.glassai.app.UpdateJob|kr.glassai.app.Updater' "$RUNNER_TEMP/next-manifest.txt"; then exit 1; fi
+          "$BT/zipalign" -c -p 4 "$APK"
+          mkdir -p "$RUNNER_TEMP/next-signing-input"
+          cp "$APK" "$RUNNER_TEMP/next-signing-input/GlassAI-Next-unsigned.apk"
+          (cd "$RUNNER_TEMP/next-signing-input" && sha256sum GlassAI-Next-unsigned.apk > SHA256SUMS.txt && cat SHA256SUMS.txt && wc -c GlassAI-Next-unsigned.apk)
+          echo 'Unsigned local signing input only; no release publication.'
+      - name: Retain unsigned input for protected local signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: GlassAI-Next-087-unsigned-local-signing-input
+          path: ${{ runner.temp }}/next-signing-input/
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0

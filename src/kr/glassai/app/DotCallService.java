@@ -73,6 +73,8 @@ public class DotCallService extends AccessibilityService {
     private boolean photoFillAttempted;
     private boolean manualPhotoReady;
     private VisualPhotoProof visualPhotoProof;
+    private String visualStopReason="not initialized";
+    private int visualOverlayResumes;
     private String photoFillState = "";
     private String lastStage = "";
     private String lastGate = "";
@@ -178,6 +180,7 @@ public class DotCallService extends AccessibilityService {
         s.begin(send ? Store.SEND : READ, ai);
         s.expectedPhotos = photos;
         s.visualPhotoProof = send && photos == 1 ? visual : null;
+        s.visualStopReason = !send ? "auto-send off" : photos != 1 ? "requires single photo" : visual == null ? "no visual source" : visual.state();
         s.stage("앱 화면 확인 대기");
         s.gate("대상 화면 확인 대기");
     }
@@ -221,6 +224,7 @@ public class DotCallService extends AccessibilityService {
         s.photoFillAttempted = false;
         s.manualPhotoReady = false;
         s.visualPhotoProof = null;
+        s.visualStopReason="not initialized"; s.visualOverlayResumes=0;
         lastLabels = "";
         s.photoFillState = "not attempted";
         s.overlaySince = -1;
@@ -278,7 +282,7 @@ public class DotCallService extends AccessibilityService {
         boolean inside = root != null && ai.pkg.equals(foreground);
         if (expectedPhotos > 0 && !inside) {
             // Never examine another app's contents. Classify only the active root package.
-            gate("target waiting, root=" + rootCategory(root, foreground));
+            gate("target waiting, root=" + rootCategory(root, foreground) + ", visual=" + visualStatus());
             manualPhotoReady = false;
         }
         if (elapsed >= (kind == READ ? 120_000 : typing != null ? 10_000 : kind == Store.SEND ? 30_000 : 18_000)) {
@@ -292,20 +296,31 @@ public class DotCallService extends AccessibilityService {
             return false;
         }
         if (!inside) {
-            if (entered) visualPhotoProof = null;
+            if (entered && visualPhotoProof!=null) {
+                boolean knownOverlay = root!=null && SYSTEM_OVERLAYS.contains(foreground);
+                if (!knownOverlay || visualPhotoProof.wasRequested()) {
+                    visualStopReason = knownOverlay ? "capture invalidated by overlay" : root==null ? "unknown root invalidated" : "target departed";
+                    visualPhotoProof=null;
+                }
+            }
+            gate("target waiting, root=" + rootCategory(root, foreground) + ", visual=" + visualStatus());
             resetReady();
             if (!entered) return true;
             if (root == null || SYSTEM_OVERLAYS.contains(foreground)) {
                 if (overlaySince < 0) overlaySince = elapsed;
                 if (elapsed - overlaySince <= OVERLAY_GRACE_MS) {
                     stage("시스템 화면 전환 대기");
+                    gate("target waiting, root=" + rootCategory(root, foreground) + ", visual=" + visualStatus());
                     return true;
                 }
             }
+            if (visualPhotoProof!=null) {visualPhotoProof=null;visualStopReason="overlay grace expired";}
+            gate("target waiting, root="+rootCategory(root,foreground)+", visual="+visualStatus());
             stage("대상 앱 이탈 - 중단");
             tell(kind != READ || answer.isEmpty() ? null : answer, "도중에 앱에서 나감");
             return false;
         }
+        if (overlaySince >= 0 && visualPhotoProof!=null && visualPhotoProof.usable()) visualOverlayResumes++;
         if (!entered || overlaySince >= 0) stage("대상 앱 화면 확인");
         entered = true;
         overlaySince = -1;
@@ -342,7 +357,7 @@ public class DotCallService extends AccessibilityService {
                 // a share selector. One at-most-once ACTION_SET_TEXT, never clipboard/paste.
                 attachmentObserved = questionMatches && proof > 0 && edits == 1 && markers == expectedPhotos;
                 boolean visualEligible = !attachmentObserved && questionMatches && edits == 1
-                        && sendCount == 1 && markers == 0 && expectedPhotos == 1 && visualPhotoProof != null;
+                        && sendCount == 1 && markers == 0 && expectedPhotos == 1 && visualPhotoProof != null && visualPhotoProof.usable();
                 if (visualEligible) {
                     // Start only after the same semantic send button is stable for 2 seconds.
                     if (readyButton == null || !readyButton.equals(send)) {
@@ -355,6 +370,7 @@ public class DotCallService extends AccessibilityService {
                     }
                 } else if (!attachmentObserved && visualPhotoProof!=null && visualPhotoProof.wasRequested()) {
                     // A changed prompt/editor/marker invalidates a pending visual transaction.
+                    visualStopReason="composer changed after capture request";
                     visualPhotoProof=null;
                 }
                 manualPhotoReady = questionMatches && edits == 1 && sendCount == 1 && markers == 0;
@@ -362,7 +378,7 @@ public class DotCallService extends AccessibilityService {
                         + ", 첨부표식=" + markers + "/" + expectedPhotos
                         + ", 위치=" + (proof == 1 ? "구조확인" : proof == 2 ? "인접확인" : "미확인")
                         + ", 전송버튼=" + sendCount + ", 질문입력=" + photoFillState + ", " + photoShape(root, box)
-                        + ", visual=" + (visualPhotoProof==null ? "off/not eligible" : visualPhotoProof.state()));
+                        + ", visual=" + visualStatus() + ", visualEligible=" + visualEligible + ", overlayResumes=" + visualOverlayResumes);
                 if (!questionMatches && empty && !photoFillAttempted && !question.isEmpty()
                         && edits == 1 && markers == expectedPhotos && proof > 0 && sendCount == 1
                         && ai.pkg.equals(String.valueOf(box.getPackageName()))) {
@@ -467,6 +483,10 @@ public class DotCallService extends AccessibilityService {
             lastGate = info;
             new Store(this).note("sendGate_" + ai.name(), info);
         }
+    }
+
+    private String visualStatus() {
+        return visualPhotoProof==null ? visualStopReason : visualPhotoProof.state();
     }
 
     private static String rootCategory(AccessibilityNodeInfo root, String foreground) {

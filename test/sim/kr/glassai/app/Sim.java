@@ -86,15 +86,20 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
  AccessibilityNodeInfo box=n(null);box.edit=true;box.click=false;box.t="test question";box.y=200;
  AccessibilityNodeInfo send=n("Send"),image=n("unknown image");send.y=205;image.y=183;
  AccessibilityNodeInfo screen=r(box,send,image);VisualPhotoProof visual=new VisualPhotoProof();
- visual.positive=mode==0||mode==2||mode==3||mode==4;
+ visual.positive=mode==0||mode==2||mode==3||mode==4||mode==5||mode==6;
  AccessibilityService.ROOT=own();
  DotCallService.afterShareVisual(Ai.GPT,"test question",true,false,null,mode==4?2:1,visual);
  int loops=0;while(Handler.next!=null&&loops++<900){SystemClock.now=Handler.at;long elapsed=SystemClock.now-1000;Runnable next=Handler.next;Handler.next=null;
  if(elapsed>700)AccessibilityService.ROOT=screen;
  if(mode==2 && elapsed>1200)AccessibilityService.ROOT=own();
  if(mode==3)box.t="changed draft";
+ if((mode==5||mode==6) && elapsed>=1200 && elapsed<1900){
+    AccessibilityNodeInfo overlay=n(null);overlay.pkg=mode==5?"com.android.systemui":"private.other.app";
+    AccessibilityService.ROOT=overlay;
+ }
+ if(mode==7 && elapsed>=3200 && elapsed<3800){AccessibilityNodeInfo overlay=n(null);overlay.pkg="com.android.systemui";AccessibilityService.ROOT=overlay;}
  next.run();}
- chk("Visual guard mode "+mode,send.clicks==(mode==0?1:0)&&(mode==0?visual.calls==1:mode==1?visual.calls>0:visual.calls==0),"send="+send.clicks+" checks="+visual.calls);
+ chk("Visual guard mode "+mode,send.clicks==((mode==0||mode==5)?1:0)&&((mode==0||mode==5)?visual.calls==1:(mode==1||mode==7)?visual.calls>0:visual.calls==0),"send="+send.clicks+" checks="+visual.calls);
  P=Ai.GPT.pkg;
  }
  public static void main(String[] a){ new DotCallService().onServiceConnected(); int T=0,S=1;
@@ -158,5 +163,5 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
   flatPhoto("Flat two editable boxes blocks",Ai.GPT,3,0);
   fillPhoto(0,1,1);fillPhoto(1,1,1);fillPhoto(2,0,0);fillPhoto(3,0,0);fillPhoto(4,0,0);fillPhoto(5,0,0);fillPhoto(6,1,0);fillPhoto(7,1,0);fillPhoto(8,0,0);fillPhoto(9,0,0);fillPhoto(10,1,0);
  photoStructure(0);photoStructure(1);photoStructure(2);
- visualGate(0);visualGate(1);visualGate(2);visualGate(3);visualGate(4);
+ visualGate(0);visualGate(1);visualGate(2);visualGate(3);visualGate(4);visualGate(5);visualGate(6);visualGate(7);
  System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }

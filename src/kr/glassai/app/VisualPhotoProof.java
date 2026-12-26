@@ -20,30 +20,31 @@ import java.util.function.BooleanSupplier;
  * native ImageView in a proven narrow composer. No screen/image bytes persist. */
 final class VisualPhotoProof {
     private final Uri source;
-    private boolean requested, verified;
+    private boolean requested, verified, invalidated;
     private long verifiedAt;
     private Candidate captured;
     private String state="waiting";
-    private VisualPhotoProof(Uri source) { this.source=source; }
+    private VisualPhotoProof(Uri source, String reason) { this.source=source; state=reason; }
 
     static VisualPhotoProof create(Context c, Uri source) {
-        if (Build.VERSION.SDK_INT < 34 || !new Store(c).flag("visualPhotoProof")
-                || source==null || !"content".equals(source.getScheme())
-                || !"kr.glassai.next.share".equals(source.getAuthority())) return null;
-        return new VisualPhotoProof(source);
+        if (Build.VERSION.SDK_INT < 34) return new VisualPhotoProof(null,"android below 14");
+        if (!new Store(c).flag("visualPhotoProof")) return new VisualPhotoProof(null,"opt-in off");
+        if (source==null) return new VisualPhotoProof(null,"source unavailable");
+        if (!"content".equals(source.getScheme()) || !"kr.glassai.next.share".equals(source.getAuthority()))
+            return new VisualPhotoProof(null,"source not owned");
+        return new VisualPhotoProof(source,"ready");
     }
     String state() { return state; }
     boolean wasRequested() { return requested; }
+    boolean usable() { return source!=null; }
 
     boolean confirm(AccessibilityService service, AccessibilityNodeInfo root,
                     AccessibilityNodeInfo box, AccessibilityNodeInfo send, String pkg,
                     BooleanSupplier current) {
-        if (Build.VERSION.SDK_INT < 34 || !new Store(service).flag("visualPhotoProof") || !current.getAsBoolean()) return false;
+        if (!usable() || invalidated) return false;
+        if (Build.VERSION.SDK_INT < 34 || !new Store(service).flag("visualPhotoProof") || !current.getAsBoolean()) {invalidated=true;verified=false;state="consent or transaction no longer valid";return false;}
         Candidate now=candidate(root,box,send,pkg);
-        if (now==null) {
-            state="no proven thumbnail";
-            return false;
-        }
+        if (now==null) {if(requested){invalidated=true;verified=false;state="thumbnail geometry changed after request";}return false;}
         if (verified) {
             boolean fresh=SystemClock.elapsedRealtime()-verifiedAt<=800;
             if (!fresh || !captured.same(now)) {verified=false;state="stale";return false;}
@@ -61,7 +62,7 @@ final class VisualPhotoProof {
                     HardwareBuffer buffer=result.getHardwareBuffer();
                     Bitmap window=null, crop=null;
                     try {
-                        if (!current.getAsBoolean() || !new Store(service).flag("visualPhotoProof")
+                        if (invalidated || !current.getAsBoolean() || !new Store(service).flag("visualPhotoProof")
                                 || SystemClock.elapsedRealtime()-requestedAt>800) { state="stale"; return; }
                         AccessibilityNodeInfo live=service.getRootInActiveWindow();
                         if (live==null || !pkg.equals(String.valueOf(live.getPackageName())) || live.getWindowId()!=now.windowId) {
@@ -75,7 +76,7 @@ final class VisualPhotoProof {
                         crop=Bitmap.createBitmap(window,now.bounds.left,now.bounds.top,now.bounds.width(),now.bounds.height());
                         verified=matchesSource(service,crop) && current.getAsBoolean() && SystemClock.elapsedRealtime()-requestedAt<=800;
                         verifiedAt=SystemClock.elapsedRealtime();
-                        state=verified?"unique thumbnail match":"no conservative match";
+                        state=verified?"unique thumbnail match":state.equals("thumbnail aspect mismatch")?state:"no conservative match";
                     } catch (RuntimeException e) { verified=false; state="comparison unavailable"; }
                     finally {
                         if(crop!=null && crop!=window) crop.recycle();
@@ -98,7 +99,7 @@ final class VisualPhotoProof {
             int w=bounds.outWidth,h=bounds.outHeight;
             if(w<PhotoPixels.N || h<PhotoPixels.N || crop.getWidth()<PhotoPixels.N || crop.getHeight()<PhotoPixels.N) return false;
             double aspect=(double)w/h, other=(double)crop.getWidth()/crop.getHeight();
-            if(Math.abs(aspect-other)/aspect>0.02) return false;
+            if(Math.abs(aspect-other)/aspect>0.02) {state="thumbnail aspect mismatch";return false;}
             BitmapFactory.Options options=new BitmapFactory.Options();options.inSampleSize=1;
             while(Math.max(w,h)/options.inSampleSize>1024)options.inSampleSize*=2;
             try(InputStream stream=c.getContentResolver().openInputStream(source)){raw=BitmapFactory.decodeStream(stream,null,options);}
@@ -132,19 +133,19 @@ final class VisualPhotoProof {
     private static boolean inWindow(AccessibilityNodeInfo node,int id,String pkg){
         return node!=null && node.isVisibleToUser() && node.getWindowId()==id && pkg.equals(String.valueOf(node.getPackageName()));
     }
-    private static Candidate candidate(AccessibilityNodeInfo root,AccessibilityNodeInfo box,AccessibilityNodeInfo send,String pkg) {
-        if(root==null || box==null || send==null)return null;
+    private Candidate candidate(AccessibilityNodeInfo root,AccessibilityNodeInfo box,AccessibilityNodeInfo send,String pkg) {
+        if(root==null || box==null || send==null){state="no editor or send";return null;}
         int id=root.getWindowId();
-        if(id<0 || !inWindow(root,id,pkg) || !inWindow(box,id,pkg) || !inWindow(send,id,pkg))return null;
+        if(id<0 || !inWindow(root,id,pkg) || !inWindow(box,id,pkg) || !inWindow(send,id,pkg)){state="target window identity unverified";return null;}
         Rect full=local(root),editor=local(box),button=local(send);
         if(full.left!=0||full.top!=0||full.width()<=0||full.height()<=0
-                || !full.contains(editor) || !full.contains(button) || editor.height()<=0)return null;
+                || !full.contains(editor) || !full.contains(button) || editor.height()<=0){state="window bounds unverified";return null;}
         AccessibilityNodeInfo ancestor=box.getParent();
         for(int depth=0;depth<4 && ancestor!=null && !ancestor.equals(root);depth++,ancestor=ancestor.getParent()){
-            if(!inWindow(ancestor,id,pkg))return null;
+            if(!inWindow(ancestor,id,pkg)){state="composer window identity unverified";return null;}
             Rect area=local(ancestor);
             // No root/history or large container and no below/overlapping editor thumbnail.
-            
+
             ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();q.add(ancestor);
             ArrayList<AccessibilityNodeInfo> images=new ArrayList<>();boolean hasSend=false;int count=0;
             while(!q.isEmpty() && count++<180){
@@ -156,15 +157,15 @@ final class VisualPhotoProof {
                 }
                 for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)q.add(child);}
             }
-            if(!q.isEmpty())return null;
+            if(!q.isEmpty()){state="composer tree exceeds limit";return null;}
             if(!hasSend)continue;
             // This is the closest common container. Never climb into a larger ancestor
             // to find a history image if the actual composer contains no thumbnail.
             if(!full.contains(area)||!area.contains(editor)||!area.contains(button)
-                    || area.height()>full.height()/3||area.height()>editor.height()*7
-                    || images.size()!=1)return null;
+                    || area.height()>full.height()/3||area.height()>editor.height()*7){state="composer bounds unverified";return null;}
+            if(images.size()!=1){state=images.isEmpty()?"no bounded thumbnail":"multiple bounded thumbnails";return null;}
             return new Candidate(id,full,local(images.get(0)),box,send,images.get(0));
         }
-        return null;
+        state="no common composer";return null;
     }
 }
