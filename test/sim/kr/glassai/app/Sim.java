@@ -47,4 +47,6 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
    chk("이어서 묻고 새 답만 읽기","왜냐하면 재료가 비쌉니다.".equals(H[0])&&H[0].equals(Speaker.said)&&send.clicks==1&&find.t.isEmpty(),"["+H[0]+"]");
    chk("지금 보이는 앱 확인",DotCallService.isShowing(Ai.GPT)&&!DotCallService.isShowing(Ai.CLAUDE),"");
    int c0=send.clicks;Handler.next=null;SystemClock.now=1000;AccessibilityService.ROOT=r(txt("글만 있음",20),send);DotCallService.followUp(Ai.GPT,"왜",h);go.accept(900);chk("입력창 없으면 안 누르고 까닭을 알림",H[0]==null&&"입력창을 찾지 못함".equals(H[1])&&send.clicks==c0&&!DotCallService.busy(),H[1]);}
+  {LegacyGuard.enabled=true;AccessibilityNodeInfo c=n("Call");run(T,Ai.DOT,"Legacy service blocks new press",after(800,r(c)),c,0,0);LegacyGuard.enabled=false;}
+  {AccessibilityNodeInfo c=n("Call");run(T,Ai.DOT,"Legacy service enabled mid-request stops Next",x->{LegacyGuard.enabled=true;AccessibilityService.ROOT=r(c);},c,0,0);LegacyGuard.enabled=false;}
   System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }

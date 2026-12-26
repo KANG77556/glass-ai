@@ -1,4 +1,5 @@
 package kr.glassai.app;
 final class LegacyGuard {
-    static boolean active(android.content.Context ignored) { return false; }
+    static boolean enabled;
+    static boolean active(android.content.Context ignored) { return enabled; }
 }

@@ -23,7 +23,7 @@ jobs:
             /settings.gradle
             /build.gradle
             /gradle.properties
-      - name: Verify full app and isolation regression suite
+      - name: Reverify full app and legacy-service isolation regression suite
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
