@@ -144,20 +144,25 @@ final class VisualPhotoProof {
             if(!inWindow(ancestor,id,pkg))return null;
             Rect area=local(ancestor);
             // No root/history or large container and no below/overlapping editor thumbnail.
-            if(!full.contains(area) || !area.contains(editor) || !area.contains(button)
-                    || area.height()>full.height()/3 || area.height()>editor.height()*7)continue;
+            
             ArrayDeque<AccessibilityNodeInfo> q=new ArrayDeque<>();q.add(ancestor);
             ArrayList<AccessibilityNodeInfo> images=new ArrayList<>();boolean hasSend=false;int count=0;
             while(!q.isEmpty() && count++<180){
                 AccessibilityNodeInfo n=q.poll();if(n.equals(send))hasSend=true;
-                if(inWindow(n,id,pkg)&&"android.widget.ImageView".equals(String.valueOf(n.getClassName()))){
+                if(!n.equals(send)&&inWindow(n,id,pkg)&&"android.widget.ImageView".equals(String.valueOf(n.getClassName()))){
                     Rect chip=local(n);
                     if(area.contains(chip)&&chip.width()>=PhotoPixels.N&&chip.height()>=PhotoPixels.N
                             && chip.bottom<=editor.top && editor.top-chip.bottom<=2*editor.height())images.add(n);
                 }
                 for(int i=0;i<n.getChildCount();i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)q.add(child);}
             }
-            if(!q.isEmpty()||!hasSend||images.size()!=1)continue;
+            if(!q.isEmpty())return null;
+            if(!hasSend)continue;
+            // This is the closest common container. Never climb into a larger ancestor
+            // to find a history image if the actual composer contains no thumbnail.
+            if(!full.contains(area)||!area.contains(editor)||!area.contains(button)
+                    || area.height()>full.height()/3||area.height()>editor.height()*7
+                    || images.size()!=1)return null;
             return new Candidate(id,full,local(images.get(0)),box,send,images.get(0));
         }
         return null;

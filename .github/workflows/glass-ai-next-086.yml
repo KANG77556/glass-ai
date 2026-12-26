@@ -1,3 +1,4 @@
+# Verify strict nearest-common-container rule.
 name: Glass AI Next 0.8.6 composer verification
 'on':
   push:
