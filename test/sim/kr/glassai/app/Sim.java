@@ -81,6 +81,22 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
  chk("Structural privacy and manual case "+mode,safe,"gate="+gate+" result="+result[0]);
  P=Ai.GPT.pkg;
  }
+ static void visualGate(int mode){
+ P=Ai.GPT.pkg;SystemClock.now=1000;Handler.next=null;Toast.shown=0;
+ AccessibilityNodeInfo box=n(null);box.edit=true;box.click=false;box.t="test question";box.y=200;
+ AccessibilityNodeInfo send=n("Send"),image=n("unknown image");send.y=205;image.y=183;
+ AccessibilityNodeInfo screen=r(box,send,image);VisualPhotoProof visual=new VisualPhotoProof();
+ visual.positive=mode==0||mode==2||mode==3||mode==4;
+ AccessibilityService.ROOT=own();
+ DotCallService.afterShareVisual(Ai.GPT,"test question",true,false,null,mode==4?2:1,visual);
+ int loops=0;while(Handler.next!=null&&loops++<900){SystemClock.now=Handler.at;long elapsed=SystemClock.now-1000;Runnable next=Handler.next;Handler.next=null;
+ if(elapsed>700)AccessibilityService.ROOT=screen;
+ if(mode==2 && elapsed>1200)AccessibilityService.ROOT=own();
+ if(mode==3)box.t="changed draft";
+ next.run();}
+ chk("Visual guard mode "+mode,send.clicks==(mode==0?1:0)&&(mode==0?visual.calls==1:mode==1?visual.calls>0:visual.calls==0),"send="+send.clicks+" checks="+visual.calls);
+ P=Ai.GPT.pkg;
+ }
  public static void main(String[] a){ new DotCallService().onServiceConnected(); int T=0,S=1;
   for(String[] L:new String[][]{{"Dot","Call"},{"닷","통화"}}){AccessibilityNodeInfo t=n(L[0]),c=n(L[1]);t.sel=true;run(T,Ai.DOT,"닷 화면 바로 열림 "+L[1],after(1500,r(t,c)),c,1,0);}
   {AccessibilityNodeInfo t=n("Dot"),c=n("Call"),q=r(t);t.on=()->{t.sel=true;q.add(c);};run(T,Ai.DOT,"닷 탭 누르고 통화",after(800,q),c,1,0);}
@@ -142,4 +158,5 @@ public class Sim{ interface W{void at(long t);} static int bad,ok; static String
   flatPhoto("Flat two editable boxes blocks",Ai.GPT,3,0);
   fillPhoto(0,1,1);fillPhoto(1,1,1);fillPhoto(2,0,0);fillPhoto(3,0,0);fillPhoto(4,0,0);fillPhoto(5,0,0);fillPhoto(6,1,0);fillPhoto(7,1,0);fillPhoto(8,0,0);fillPhoto(9,0,0);fillPhoto(10,1,0);
  photoStructure(0);photoStructure(1);photoStructure(2);
+ visualGate(0);visualGate(1);visualGate(2);visualGate(3);visualGate(4);
  System.out.println("통과 "+ok+", 실패 "+bad);System.exit(bad); } }

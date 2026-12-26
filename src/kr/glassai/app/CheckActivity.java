@@ -381,8 +381,10 @@ public class CheckActivity extends Activity {
         Log.i("GlassAI", "check " + code);
         String question = "이 그림에 적힌 숫자만 말해줘.";
         int way;
+        Uri trialPhoto;
         try {
-            way = ai.ask(this, new ArrayList<>(Collections.singletonList(draw(code))), question);
+            trialPhoto=draw(code);
+            way = ai.ask(this, new ArrayList<>(Collections.singletonList(trialPhoto)), question);
         } catch (IOException e) {
             done(false, "점검용 그림을 만들지 못함");
             return;
@@ -399,7 +401,7 @@ public class CheckActivity extends Activity {
         }
         toast("점검 중입니다. 화면을 그대로 두세요.");
         long trial = runId;
-        DotCallService.afterShare(ai, question, true, Speaker.allowed(this), (text, problem) -> handler.post(() -> {
+        DotCallService.afterShareVisual(ai, question, true, Speaker.allowed(this), (text, problem) -> handler.post(() -> {
             if (trial != runId || !(ASK + ai.name()).equals(running)) return;
             boolean right = text != null && text.replaceAll("[^0-9]", "").contains(code);
             if (DotCallService.MANUAL_PHOTO.equals(problem)) {
@@ -414,7 +416,7 @@ public class CheckActivity extends Activity {
             getApplicationContext().startActivity(new Intent(this, CheckActivity.class).addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                             | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        }));
+        }), 1, VisualPhotoProof.create(this,trialPhoto));
     }
 
     /** 사람 얼굴이나 개인 정보가 없는 점검용 숫자 그림. */

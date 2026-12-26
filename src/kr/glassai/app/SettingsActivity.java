@@ -132,6 +132,15 @@ public class SettingsActivity extends Activity {
         row("자동 질문 시간", "'찍으면 자동 질문'이 저절로 꺼지는 시간", AutoAsk.minutes(this) + "분", this::chooseMinutes);
         row("질문 바꾸기", "수업이나 업무에 맞는 질문으로 고칩니다", "", this::pickQuestion);
 
+        row("기기 내부 사진 확인 (시험)", "사진 자동 전송 전에 현재 AI 앱의 썸네일을 비교", store.flag("visualPhotoProof") ? "켬" : "끔",
+                () -> {
+                    if (store.flag("visualPhotoProof")) {store.flag("visualPhotoProof",false);draw();return;}
+                    new AlertDialog.Builder(this).setTitle("기기 내부 화면 비교 허용")
+                            .setMessage("Android 14 이상에서 사진 한 장을 보낼 때만, 사진 확인이 안 되는 경우 현재 대상 AI 앱 창을 잠시 메모리에 캡처합니다. 앱이 보낸 사진과 입력창 안의 썸네일만 기기에서 비교합니다. 화면을 저장하거나 서버에 보내지 않습니다. 다른 앱이나 전체 화면은 캡처하지 않습니다. 보호된 화면, 불확실한 사진은 직접 전송해야 합니다. 끄면 즉시 중단합니다.")
+                            .setNegativeButton("취소",null)
+                            .setPositiveButton("허용",(d,w)->{store.flag("visualPhotoProof",true);draw();}).show();
+                });
+
         head("AI 사진 연결");
         for (Ai provider : new Ai[]{Ai.CLAUDE, Ai.GEMINI}) {
             String key = "manualShare_" + provider.name();

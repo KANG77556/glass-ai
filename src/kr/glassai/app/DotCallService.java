@@ -72,6 +72,7 @@ public class DotCallService extends AccessibilityService {
     private boolean submitted;
     private boolean photoFillAttempted;
     private boolean manualPhotoReady;
+    private VisualPhotoProof visualPhotoProof;
     private String photoFillState = "";
     private String lastStage = "";
     private String lastGate = "";
@@ -121,6 +122,7 @@ public class DotCallService extends AccessibilityService {
                 if (watching == null) failed();
             }
             active = again;
+            if (!again) visualPhotoProof=null;
             if (again) handler.postDelayed(this, watching != null ? 500 : 200);
         }
     };
@@ -150,14 +152,18 @@ public class DotCallService extends AccessibilityService {
     }
 
     static void afterShare(Ai ai, String question, boolean send, boolean aloud, Heard heard, int photos) {
-        monitor(ai, question, send, aloud, heard, Math.max(1, photos));
+        monitor(ai, question, send, aloud, heard, Math.max(1, photos), null);
     }
 
     static void afterTextShare(Ai ai, String question, boolean send, boolean aloud, Heard heard) {
-        monitor(ai, question, send, aloud, heard, 0);
+        monitor(ai, question, send, aloud, heard, 0, null);
     }
 
-    private static void monitor(Ai ai, String question, boolean send, boolean aloud, Heard heard, int photos) {
+    static void afterShareVisual(Ai ai, String question, boolean send, boolean aloud, Heard heard, int photos, VisualPhotoProof visual) {
+        monitor(ai, question, send, aloud, heard, Math.max(1, photos), visual);
+    }
+
+    private static void monitor(Ai ai, String question, boolean send, boolean aloud, Heard heard, int photos, VisualPhotoProof visual) {
         DotCallService s = instance;
         boolean read = aloud || heard != null;
         if (s == null || LegacyGuard.active(s) || (!send && !read)) return;
@@ -171,6 +177,7 @@ public class DotCallService extends AccessibilityService {
         s.answer = "";
         s.begin(send ? Store.SEND : READ, ai);
         s.expectedPhotos = photos;
+        s.visualPhotoProof = send && photos == 1 ? visual : null;
         s.stage("앱 화면 확인 대기");
         s.gate("대상 화면 확인 대기");
     }
@@ -213,6 +220,7 @@ public class DotCallService extends AccessibilityService {
         s.submitted = false;
         s.photoFillAttempted = false;
         s.manualPhotoReady = false;
+        s.visualPhotoProof = null;
         lastLabels = "";
         s.photoFillState = "not attempted";
         s.overlaySince = -1;
@@ -232,6 +240,7 @@ public class DotCallService extends AccessibilityService {
         if (s == null || LegacyGuard.active(s)) return;
         s.tell(null, "다른 일을 시작함");
         s.handler.removeCallbacks(s.tick);
+        s.visualPhotoProof = null;
         s.watching = pkg;
         s.startedAt = SystemClock.elapsedRealtime();
         seen = new ArrayList<>();
@@ -283,6 +292,7 @@ public class DotCallService extends AccessibilityService {
             return false;
         }
         if (!inside) {
+            if (entered) visualPhotoProof = null;
             resetReady();
             if (!entered) return true;
             if (root == null || SYSTEM_OVERLAYS.contains(foreground)) {
@@ -331,11 +341,28 @@ public class DotCallService extends AccessibilityService {
                 // A provider may discard EXTRA_TEXT; don't overwrite existing drafts or chase
                 // a share selector. One at-most-once ACTION_SET_TEXT, never clipboard/paste.
                 attachmentObserved = questionMatches && proof > 0 && edits == 1 && markers == expectedPhotos;
+                boolean visualEligible = !attachmentObserved && questionMatches && edits == 1
+                        && sendCount == 1 && markers == 0 && expectedPhotos == 1 && visualPhotoProof != null;
+                if (visualEligible) {
+                    // Start only after the same semantic send button is stable for 2 seconds.
+                    if (readyButton == null || !readyButton.equals(send)) {
+                        readyButton=send; readySince=elapsed;
+                    } else if (elapsed-readySince>=2_000) {
+                        VisualPhotoProof attempt=visualPhotoProof;
+                        attachmentObserved=attempt.confirm(this,root,box,send,ai.pkg,
+                                () -> instance==this && active && watching==null && kind==Store.SEND && !submitted && visualPhotoProof==attempt
+                                        && expectedPhotos==1 && !LegacyGuard.active(this));
+                    }
+                } else if (!attachmentObserved && visualPhotoProof!=null && visualPhotoProof.wasRequested()) {
+                    // A changed prompt/editor/marker invalidates a pending visual transaction.
+                    visualPhotoProof=null;
+                }
                 manualPhotoReady = questionMatches && edits == 1 && sendCount == 1 && markers == 0;
                 gate("대상=확인, 입력창=" + edits + ", 질문=" + (box == null ? "없음" : questionMatches ? "일치" : empty ? "빈 입력창" : "불일치")
                         + ", 첨부표식=" + markers + "/" + expectedPhotos
                         + ", 위치=" + (proof == 1 ? "구조확인" : proof == 2 ? "인접확인" : "미확인")
-                        + ", 전송버튼=" + sendCount + ", 질문입력=" + photoFillState + ", " + photoShape(root, box));
+                        + ", 전송버튼=" + sendCount + ", 질문입력=" + photoFillState + ", " + photoShape(root, box)
+                        + ", visual=" + (visualPhotoProof==null ? "off/not eligible" : visualPhotoProof.state()));
                 if (!questionMatches && empty && !photoFillAttempted && !question.isEmpty()
                         && edits == 1 && markers == expectedPhotos && proof > 0 && sendCount == 1
                         && ai.pkg.equals(String.valueOf(box.getPackageName()))) {
@@ -346,7 +373,7 @@ public class DotCallService extends AccessibilityService {
                     return true;
                 }
                 if (!attachmentObserved || sendCount != 1) {
-                    resetReady();
+                    if (!visualEligible) resetReady();
                     stage("첨부·질문·전송 버튼 확인 대기");
                     return true;
                 }
@@ -372,6 +399,7 @@ public class DotCallService extends AccessibilityService {
             for (Line l : lines(root)) old.add(l.text);
             // At most one click, even when the target subsequently disappears.
             submitted = true;
+            visualPhotoProof = null;
             if (!click(send)) {
                 failed();
                 return false;
@@ -801,6 +829,7 @@ public class DotCallService extends AccessibilityService {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(tick);
+        visualPhotoProof=null;
         if (instance == this) {
             AutoAsk.detach();
             instance = null;
@@ -814,5 +843,6 @@ public class DotCallService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+        visualPhotoProof=null;
     }
 }

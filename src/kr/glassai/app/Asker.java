@@ -65,11 +65,11 @@ final class Asker {
         int way = ai.ask(c, photos, full);
         if (way == Ai.DIRECT) {
             boolean follow = read && autoSend && Follow.on(new Store(c));
-            DotCallService.afterShare(ai, full, autoSend, read, record == null && !follow ? null : (text, problem) -> {
+            DotCallService.afterShareVisual(ai, full, autoSend, read, record == null && !follow ? null : (text, problem) -> {
                 if (text == null) return;
                 if (record != null) History.answer(app, record, text);
                 if (follow && problem == null) Follow.listen(app, ai, record);
-            }, photos.size());
+            }, photos.size(), photos.size()==1 ? VisualPhotoProof.create(c,photos.get(0)) : null);
         } else if (way == Ai.FAILED && record != null) {
             History.delete(app, record);
         }

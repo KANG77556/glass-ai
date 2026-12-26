@@ -14,8 +14,8 @@ class UpdateCandidatePolicy(unittest.TestCase):
     def test_update_identity(self):
         s=Path("build.gradle").read_text()
         self.assertIn("applicationId 'kr.glassai.next'",s)
-        self.assertIn("versionCode 15",s)
-        self.assertIn("versionName '0.8.5'",s)
+        self.assertIn("versionCode 16",s)
+        self.assertIn("versionName '0.8.6'",s)
         self.assertIn("minSdk 31",s)
         self.assertIn("targetSdk 36",s)
 if __name__=="__main__":
